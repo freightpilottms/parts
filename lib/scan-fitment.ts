@@ -54,7 +54,14 @@ export async function cachedScanFitment(number:string){
  return r.rows[0]?.data;
 }
 
+const inFlight=new Map<string,Promise<any>>();
 export async function scanFitment(number:string,beforeSearch:()=>Promise<void>){
+ const key=normalize(number);
+ if(inFlight.has(key))return inFlight.get(key)!;
+ const work=resolveFitment(number,beforeSearch);inFlight.set(key,work);
+ try{return await work;}finally{inFlight.delete(key);}
+}
+async function resolveFitment(number:string,beforeSearch:()=>Promise<void>){
  const cached=await cachedScanFitment(number);
  if(cached)return cached;
  await beforeSearch();

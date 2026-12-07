@@ -1,4 +1,35 @@
-Filteri za marku i model vozila, povezani s pretragom, izvozom i navigacijom. 109 API/SQL provjera i produkcijski build su prošli.
-Finansije: procijenjena i prodajna vrijednost dostupnih artikala u KM; 104 API/SQL provjere i produkcijski build su prošli.
-Parts – tabela s nazivom, brojem i fotografijom, prelazak na sljedeći artikal i izmjena prodajne cijene. Produkcijski build i 100 API/SQL provjera uspješni.
-Parts – vizuelna pretraga cijelog dijela i provjera OEM oznake. Za dodatno podudaranje fotografija na webu postavite serversku varijablu GOOGLE_CLOUD_VISION_API_KEY za Google Cloud Vision Web Detection. Produkcijski build i lokalni API testovi su prošli.
+2026-12-07: Release pripremljen sa svim posljednjim izmjenama. Produkcijski build i npm test uspjesni.
+2026-12-07: Preimenovana kolona Korisnik u Skadisti prema zahtjevu.
+2026-12-07: Boje prosjecne cijene prema apsolutnom odstupanju od prodajne: do 10% zeleno, do 50% narandzasto, preko 50% crveno.
+2026-12-07: Ispravljeni filteri modela: bez kodova sasije i karoserije, puni nazivi i prikaz marke bez odabranog filtera.
+2026-12-07: Uskladjeni simetricni razmaci finansija, grupa i popupova; uklonjene konfliktne margine.
+2026-12-07: Internet pretraga dostupna administratorima i na artiklima drugih korisnika, UI i API uskladjeni.
+2026-12-07: Desna kolona detalja pomaknuta dodatnih 6px, ukupno 18px.
+2026-12-07: Ispravljena provjera modela pri dopuni, T6 generacije i poruka o nepotvrdjenim izvorima.
+2026-12-07: Fotografije u detaljima koriste punu spremljenu rezoluciju umjesto male slicice.
+2026-12-07: Desna kolona detalja artikla pomaknuta 12px udesno.
+2026-12-07: Uklonjena kartica Dostupni dijelovi; ukupan broj uz ikonu Stanje po kategorijama.
+2026-12-07: Jednostavan prikaz brojeva artikala u jednom redu s jednakim fontom, bez pill oznaka.
+2026-12-07: Centriran blok podataka artikla uz lijevo poravnanje sadrzaja.
+2026-12-07: Uklonjen faktor 1.5 iz BiH procjene prema EU ponudama; samo konverzija u KM.
+2026-12-07: Ukupan broj i podgrupe artikala kao uskladjene pill oznake u jednom redu.
+2026-12-07: Uklonjen opis ispod naslova Artikli.
+2026-12-07: Uredjen opis OEM pretrage i placeholder broja dijela.
+2026-12-07: Prosirivi popisi artikala po kategorijama s otvaranjem detalja i paginacijom.
+2026-12-07: Pregled broja dostupnih farova, stopki, blatobrana i branika.
+2026-12-07: Automatsko formatiranje brojeva dijelova velikim slovima; formatirano 40 postojecih oznaka.
+2026-12-07: Removed inner/outer wording from four tail-light names and future label formatting. Typecheck passed; migration verified idempotent.
+2026-12-07: Standardized part names and vehicle labels for all 50 inventory items, with prior labels archived. Formatting applied on create/edit. Idempotent migration verified; 225 integration checks, other suites, typecheck and production build passed.
+2026-12-07: Removed Oznake s dijela from saved-item details. Typecheck passed.
+2026-12-07: Scanner accepts 1-3 photos in one recognition request, horizontal thumbnails, explicit processing and full research before save; all photos retained in draft. 225 integration checks plus remaining suites, typecheck and production build passed.
+2026-12-07: Reference images require exact product source, valid image bytes, matching component/side/vehicle; generic OG headers and undefined URLs rejected. 9 invalid references archived on 8 live items. Tests, typecheck and production build passed.
+2026-12-07: Shared vertical spacing for dialogs, forms, dashboard cards and rows. Estimate-to-fields gap verified at 24px in browser fixture. Typecheck and production build passed.
+2026-12-07: Approximate displayed prices rounded to nearest 10 without decimals; original listing and sale prices preserved. Typecheck and display/summary checks passed.
+2026-12-07: Used-price cards: EU top-three mean, BiH highest offer or highest EU in BAM x1.5; all listing links retained below; new-price cards removed; wider page-size selector. Tests and production build passed.
+2026-12-07: Expanded used-market references: grounded BiH comparable searches, marked EU/unknown-origin fallbacks, direct sources, manual INT support, sequential background refresh. 217 integration checks, comparable-market tests and production build passed. Audi public reference saved with permission.
+2026-12-07: Photo rotation persisted per image, fullscreen touch pan/pinch zoom, compact photo toolbar; 217 integration checks and production build passed. Existing database migration applied.
+2026-12-07: Vrijednosti detalja artikla vertikalno centrirane u redovima iste minimalne visine kao dropdown korisnika. Uklonjena napomena o trenutnom spremanju odabira. TypeScript i produkcijski build prošli.
+2026-12-07: Procjena prikazuje naslov, iznos i obrazloženje odvojeno, s referentnim linkovima ispod. Referentne slike jedna pored druge. Jedinstveni prikaz Pronađene ponude s tržištem, stanjem, cijenom i stranicom; uklonjeni dupli Izvori i ponude. Direktan URL oglasa preuzima se iz sačuvanog dokaza samo uz podudaranje domene izvora. TypeScript, testovi prikaza/linkova i produkcijski build prošli.
+2026-12-07: Uređivanje artikla preko ikone pored X. Tokom uređivanja donja dugmad postaju Poništi i Sačuvaj promjene; spremanje koristi odgovarajući formular i njegovu validaciju, poništavanje vraća pregled. Fontovi prate postojeća polja i dugmad. TypeScript i produkcijski build prošli.
+2026-12-07: Uklonjena tehnička poruka iz zaglavlja artikala. Navigacija stranica u jednom redu, kontrole jednake visine kao dropdown Po stranici. TypeScript i produkcijski build prošli.
+2026-12-07: Brzi skener prvo prikazuje identitet i poznate reference iz inventara/kataloškog cachea. Zaštite za lijevo/desno krilo, unutrašnje/zrcaljene poglede, prednji/zadnji branik, izvedbe i generacije. Potvrđena poznata referenca prenosi broj/naziv/vozilo zajedno, tržišna dopuna nakon spremanja. Cache identične fotografije 10 min; objedinjeni identični zahtjevi. Stvarni odobreni test fotografije: lijevi xenon far Audi A6 C7 za 10,3 s; ponavljanje trenutno. OEM nije očitan niti izmišljen. Stvarna tačnost na krilima/branicima nije izmjerena jer fotografije nisu dostupne. 203 integracijske provjere, ostali testovi i produkcijski build prošli.

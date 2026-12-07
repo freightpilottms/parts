@@ -1,3 +1,5 @@
+import {loadProductPage,loadReferenceImage} from './product-page';
+import {IMAGE_POLICY,referenceMatchesItem} from './reference-images';
 import {db} from './db';
 import {geminiLookup,parseLookupJson} from './gemini-lookup';
 import {normalize,categories,partNumberVariants} from './shared';
@@ -14,11 +16,11 @@ async function performLookup(number:string,refresh:boolean,identityOnly:boolean,
  const known=await db.query("SELECT i.*, (SELECT id FROM parts_app.photos p WHERE p.item_id=i.id ORDER BY created_at LIMIT 1) photo_id FROM parts_app.items i WHERE normalized=$1 AND COALESCE(i.estimates->>'_scan_fitment','')<>'pending' ORDER BY created_at DESC LIMIT 1",[key]);
  if(known.rows.length&&!refresh&&!skipKnown){const i=known.rows[0];const storedEstimates=Object.fromEntries(Object.entries(i.estimates||{}).filter(([,v]:any)=>v?.basis==='verified_original_oem'));return {...i,enrich_after_save:identityOnly,photos_reference:i.estimates?._enrichment?.images||[],estimates:storedEstimates,photo:i.photo_id?`/api/photos/${i.photo_id}`:i.estimates?._enrichment?.images?.[0]||null,origin:'database',message:'Pronađeno u vašoj bazi. Provjerite podatke za novi primjerak.'};}
  const provider=process.env.AI_PROVIDER||(process.env.OPENAI_API_KEY?'openai':process.env.GEMINI_API_KEY?'gemini':'web');
- const cacheKey=(identityOnly?'v6-bs-identity:':'v11-bih-conditions:')+key+':'+provider+':'+(provider==='openai'?(process.env.OPENAI_MODEL||'gpt-5-mini'):(process.env.GEMINI_MODEL||'gemini-3.8-flash'));
+ const cacheKey=(identityOnly?'v6-bs-identity:':'v12-product-images:')+key+':'+provider+':'+(provider==='openai'?(process.env.OPENAI_MODEL||'gpt-5-mini'):(process.env.GEMINI_MODEL||'gemini-3.8-flash'));
  const cached=await db.query('SELECT data FROM parts_app.lookup_cache WHERE normalized=$1 AND expires>now()',[cacheKey]);if(cached.rows[0]&&!refresh&&(identityOnly||(cached.rows[0].data.photos_reference?.length||Object.keys(cached.rows[0].data.estimates||{}).length)))return {...cached.rows[0].data,origin:'cache'};
  // Reuse identity from recent full research instead of paying for another search.
  if(identityOnly&&!refresh){
-  const marketKey=cacheKey.replace('v6-bs-identity:','v11-bih-conditions:');
+  const marketKey=cacheKey.replace('v6-bs-identity:','v12-product-images:');
   const market=await db.query('SELECT data FROM parts_app.lookup_cache WHERE normalized=$1 AND expires>now()',[marketKey]);
   const data=market.rows[0]?.data;
   if(data?.name&&data?.vehicle)return {...data,estimates:{},reference_offers:[],photo:null,photos_reference:[],origin:'cache',enrich_after_save:true,message:'Dio je pronađen. Unesite prodajnu cijenu i objavite artikal. Slike i tržišne cijene dopunjavaju se nakon objave.'};
@@ -38,7 +40,7 @@ async function performLookup(number:string,refresh:boolean,identityOnly:boolean,
  const found=await geminiLookup(key,identityOnly);raw=JSON.stringify(found);
  if(!found.verified){result.sources=found.sources;result.category='Ostali dijelovi';result.message=found.sources.length?'Pronađeni su izvori. Identitet dijela nije dovoljno jasan; pregledajte izvore i dopunite podatke.':'Za ovaj broj trenutno nema potvrđenog rezultata. Provjerite broj ili pokušajte ponovo.';return result;}
  }
- try{const parsed=parseLookupJson(raw);result.reference_offers=(parsed.reference_offers||[]).filter((o:any)=>(o.verified_original_oem===true||o.originality==='unconfirmed')&&['EU','BIH'].includes(o.market)&&['new','used'].includes(o.condition)&&Number.isFinite(o.price)&&o.price>0&&o.price<10000000&&safeUrl(o.url)).slice(0,12);result.name=String(parsed.name||'').slice(0,180);result.vehicle=String(parsed.vehicle||'').slice(0,250);if(categories.includes(parsed.category))result.category=parsed.category;result.photo=safeUrl(parsed.photo||'')||null;result.photos_reference=(Array.isArray(parsed.photos_reference)?parsed.photos_reference:[]).map(safeUrl).filter(Boolean).slice(0,3);result.sources=(Array.isArray(parsed.sources)?parsed.sources:[]).filter((s:any)=>safeUrl(s.url)).slice(0,12).map((s:any)=>({title:String(s.title).slice(0,200),url:safeUrl(s.url)}));
+ try{const parsed=parseLookupJson(raw);result.reference_offers=(parsed.reference_offers||[]).filter((o:any)=>(o.verified_original_oem===true||o.originality==='unconfirmed')&&['EU','BIH'].includes(o.market)&&['new','used'].includes(o.condition)&&Number.isFinite(o.price)&&o.price>0&&o.price<10000000&&safeUrl(o.url)).slice(0,12);result.name=String(parsed.name||'').slice(0,180);result.vehicle=String(parsed.vehicle||'').slice(0,250);if(categories.includes(parsed.category))result.category=parsed.category;result.reference_images=parsed.image_policy===IMAGE_POLICY?(parsed.reference_images||[]).filter((ref:any)=>referenceMatchesItem(ref,{part_number:key,category:result.category})):[];result.image_policy=IMAGE_POLICY;result.photos_reference=result.reference_images.map((ref:any)=>ref.url);result.photo=result.photos_reference[0]||null;result.sources=(Array.isArray(parsed.sources)?parsed.sources:[]).filter((s:any)=>safeUrl(s.url)).slice(0,12).map((s:any)=>({title:String(s.title).slice(0,200),url:safeUrl(s.url)}));
  const offers=(Array.isArray(parsed.offers)?parsed.offers:[]).filter((o:any)=>o.verified_original_oem===true&&['EU','BIH'].includes(o.market)&&['new','used'].includes(o.condition)&&['EUR','BAM'].includes(o.currency)&&Number.isFinite(o.price)&&o.price>0&&o.price<100000&&safeUrl(o.url));
  const unique=offers.filter((o:any,i:number)=>offers.findIndex((x:any)=>x.url===o.url)===i);
  for(const market of ['EU','BIH'])for(const condition of ['new','used']){const matches=unique.filter((o:any)=>o.market===market&&o.condition===condition);if(matches.length)result.estimates[`${market}_${condition}`]={value:Math.round(matches.reduce((sum:number,o:any)=>sum+o.price*(o.currency==='EUR'?1.95583:1),0)/matches.length*100)/100,count:matches.length,offers:matches,basis:'verified_original_oem',confidence:matches.length===1?'single_offer':'sample_average'};}
@@ -47,6 +49,12 @@ async function performLookup(number:string,refresh:boolean,identityOnly:boolean,
  }catch{result.message='AI nije vratio pouzdan strukturiran rezultat. Unesite podatke ručno.';}
  }else{
  try{const r=await fetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent('"'+number+'" auto part')}`,{headers:{'User-Agent':'PartsInventory/1.0'},signal:AbortSignal.timeout(10000)});const xml=await r.text();result.sources=[...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0,6).map(m=>({title:decode(m[1].match(/<title>([\s\S]*?)<\/title>/)?.[1]||''),url:safeUrl(decode(m[1].match(/<link>([\s\S]*?)<\/link>/)?.[1]||''))})).filter(s=>s.url);result.message='Besplatna web-pretraga: otvorite izvore i potvrdite podatke. Automatsko prepoznavanje, slika i analiza cijena zahtijevaju podešenu AI pretragu.';}catch{result.message='Web-pretraga nije dostupna. Dio možete unijeti ručno. Automatska identifikacija zahtijeva podešenu AI pretragu.';}
+ }
+ if(!identityOnly&&provider==='openai'&&result.name&&result.vehicle){
+  const pages=await Promise.all(result.sources.slice(0,4).map((source:any)=>loadProductPage(source.url,key,true)));
+  const refs=pages.flatMap((page:any)=>(page?.images||[]).map((url:string)=>({url,source:page.url,number:key,title:page.title,description:page.description}))).filter((ref:any)=>referenceMatchesItem(ref,{part_number:key,category:result.category,vehicle:result.vehicle})).slice(0,6);
+  result.reference_images=(await Promise.all(refs.map(async(ref:any)=>await loadReferenceImage(ref.url)?ref:null))).filter(Boolean).slice(0,3);
+  result.image_policy=IMAGE_POLICY;result.photos_reference=result.reference_images.map((ref:any)=>ref.url);result.photo=result.photos_reference[0]||null;
  }
  if(identityOnly){result.enrich_after_save=true;result.message='Naziv i vozilo su pronađeni. Referentne slike i OEM cijene dopunit će se nakon objave.';}
  if(result.name&&result.vehicle&&(identityOnly||result.photos_reference?.length||Object.keys(result.estimates).length||result.reference_offers?.length))await db.query("INSERT INTO parts_app.lookup_cache(normalized,data,expires) VALUES($1,$2,now()+interval '24 hours') ON CONFLICT(normalized) DO UPDATE SET data=excluded.data,expires=excluded.expires",[cacheKey,JSON.stringify(result)]);

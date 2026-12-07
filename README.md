@@ -69,3 +69,69 @@ Dugme Instaliraj aplikaciju koristi nativnu instalaciju kada je preglednik podrz
 - OpenAI: `AI_PROVIDER=openai`, `OPENAI_API_KEY`, `OPENAI_MODEL=gpt-5-mini`.
 
 Kljucevi su iskljucivo serverski (bez NEXT_PUBLIC_). Nakon Vercel izmjene varijabli uradite Redeploy. GPT koristi Responses API s web-pretragom, najvise tri tool poziva po zahtjevu; stvarna potrosnja zavisi od tokena i web poziva. AI rezultati se kesiraju odvojeno po provajderu/modelu. Podrska je implementirana; poziv uz stvarni kljuc treba provjeriti nakon konfiguracije.
+
+## Lokalna konekcija i nedostupan server
+
+Supabase konekcija koristi priloženi javni Supabase Root 2021 CA certifikat uz provjeru certifikata i imena servera. `DATABASE_CA_CERT` može postaviti drugi pouzdani CA. `sslmode` u URL-u ne isključuje ovu provjeru.
+
+Za lokalni rad pokrenite `Start-Parts.cmd` i ostavite prozor otvoren. Offline stranica znači da server nije dostupan, a ne nužno da nema interneta. Za `localhost:3333` server mora biti pokrenut na istom računaru.
+
+## Skeniranje, ispravke i okvirna vrijednost
+
+Prepoznati naziv i vozilo ostaju sačuvani i kada OEM nije kataloški potvrđen. Korisnik može potvrditi identitet pri unosu ili u detaljima odabrati **Uredi podatke** (naziv, marka/model/godište, broj, kategorija i boja). Administrator, autor ili trenutni korisnik mogu uređivati dostupan artikal; prodani zapisi ostaju nepromjenjivi. Promjena identiteta uklanja zastarjele tržišne rezultate i evidentira prethodne/nove podatke. Naknadna pretraga ne prepisuje korisničke ispravke.
+
+Broj procijenjenih obuhvata i okvirnu vrijednost prema unesenoj prodajnoj cijeni i postojećem rasponu tehnologije fara. Nepotvrđen sken ne preuzima OEM cijene drugih artikala. Kataloški potvrđene ponude i okvirna procjena prikazane su odvojeno. Oznake INT- su interne, nisu fabrički OEM brojevi.
+
+## Filteri, stranice i BiH procjena
+
+Marke/modeli u filterima prikazuju se s velikim prvim slovom i ostalim malim slovima, uz nepromijenjene vrijednosti za filtriranje. Odabrani filter je istaknut. Podržano je 30, 50, 100 ili 200 artikala po stranici te prikaz trenutne i ukupnog broja stranica.
+
+Kolona Prosječna prodajna (KM) koristi pozitivne ostvarene prodaje iz posljednjih 12 mjeseci. Prvo se poredi isti OEM, zatim najmanje tri slična dijela istog tipa, izvedbe i vozila/godišta. Ekstremni iznosi se izostavljaju kad ostaju barem tri uzorka. Prikazuje se broj uzoraka; bez njih stoji Nema uzorka. Tražena cijena nije ostvarena prodaja. Slične prodaje imaju veću težinu u okvirnoj procjeni od tražene cijene.
+
+Dok je aplikacija otvorena i vidljiva, prvi pozadinski posao kreće nakon 15 sekundi, zatim se provjerava jednom u minuti. Obrađuje se jedan artikal, počevši od najstarije provjere; dovršene/neudostupne pretrage ponavljaju se nakon 24 sata, prekinute nakon dvije minute. Zajednički istekivi zapis u bazi sprečava paralelne pozadinske poslove iz više tabova. Interni brojevi i nepotvrđen identitet ne pokreću OEM pretragu. Ručna pretraga za odabrani artikal zaobilazi cache i obrađuje se odmah. Pozadinski posao ne čeka niti blokira prikaz tabele. Za rad bez otvorene aplikacije potreban je zaseban serverski raspored.
+
+Ako nema ostvarenih prodaja, prosječna cijena može prikazati potvrđene BiH oglase istog OEM-a, provjerene unutar 90 dana, uz izričitu oznaku **BiH oglasi** i broj ponuda. To su tražene, a ne ostvarene cijene.
+
+## Brzo prepoznavanje krila i branika
+
+Skeniranje prvo vraća naziv, prijedlog vozila, očitane oznake i poznate reference iz skladišta ili važećeg kataloškog cachea. Poznati broj bez čitljive oznake ostaje prijedlog; korisnik potvrđuje da se radi o istom dijelu i izvedbi. Odabir čuva broj/naziv/vozilo zajedno, a slike i tržišne cijene obrađuju se nakon spremanja. Ponovljena ista fotografija koristi memorijski cache do 10 minuta; istovremena identična očitavanja i kataloški upiti se objedinjuju.
+
+Lijevo/desno se određuje iz perspektive vozača. Unutrašnji pogled, zrcaljena slika ili suprotni LH/RH i geometrijski tragovi ne daju automatski stranu. Krilo ne smije postati zadnji bočni panel ili potkrilo. Prednji/zadnji branik zahtijeva vanjski pogled i najmanje dva različita vidljiva detalja; nosači, vodilice i ojačanja nisu puni branici. Slabo prepoznat model ostaje kandidat, a OEM se ne izmišlja iz samog oblika.
+
+Stvarna preciznost na krilima i branicima mora se potvrditi na označenim fotografijama tih dijelova; automatski regresijski testovi provjeravaju tok i zaštite, ne dokazuju stopostotnu tačnost vizuelnog modela.
+
+## Pregled i rotacija fotografija
+
+Klik na fotografiju otvara veliki pregled s pomicanjem, pinch zoomom i kontrolama za uvećanje. Rotacija lijevo/desno sprema se uz fotografiju i primjenjuje na pregled, minijaturu i preuzimanje; originalni podaci fotografije ostaju sačuvani. Za postojeću bazu pokrenite `scripts/photo-rotation.sql` prije nadogradnje aplikacije (uključeno i u glavnu shemu).
+
+## Okvirna cijena polovnih dijelova
+
+Kolona prosječne prodajne cijene daje prednost ostvarenim prodajama, zatim potvrđenim BiH OEM ponudama. Ako toga nema, prikazuje označen okvirni medijan postojećih BiH oglasa istog broja, sličnih BiH dijelova ili EU oglasa preračunatih u KM. Znak ≈ i oznaka izvora razlikuju orijentir od ostvarenih prodaja. EU iznos nije kalibrirana procjena BiH tržišta. Originalnost referentnih oglasa može biti nepotvrđena. Vlastita unesena cijena nije tržišni uzorak; izračun je ne mijenja.
+
+Proširena AI web-pretraga koristi naziv, vozilo i kategoriju, te provjerava citirane direktne BiH oglase. Uspoređuje stranu, generaciju, izvedbu svjetla, položaj i dostupna godišta. Ako oglas navodi generaciju bez godišta, može služiti samo kao okvirna referenca uz naknadnu provjeru OEM-a/godišta. Jedna ponuda je orijentir, ne tržišni prosjek. Ponude su dostupne u detaljima s direktnim linkovima. Ručno potvrđeni artikli s INT oznakom mogu dobiti slične reference bez predstavljanja interne oznake kao OEM broja.
+
+Referentni uzorci ističu nakon 90 dana. Pozadinska obrada obrađuje jedan artikal po prolazu, dopunjava starije zapise bez proširene pretrage i ponavlja obradu nakon 24 sata; ručna pretraga pokreće osvježenje odmah. Vanjske pretrage imaju vremensko ograničenje, a kvar jednog izvora ne blokira spremanje drugog rezultata. Izmjena identiteta uklanja stare usporedne reference.
+
+## Kartice polovnih cijena u detaljima
+
+Detalji prikazuju samo EU polovno i BiH polovno. EU polovno je aritmetički prosjek do tri najskuplje dostupne polovne ponude nakon konverzije valuta. BiH polovno je najviša lokalna polovna ponuda; ako nema lokalnih, koristi se najviša EU polovna ponuda u KM pomnožena s 1,5. Procijenjena vrijednost u detaljima koristi isti iznos kao BiH polovno. To je korisnički odabrano pravilo za orijentir, ne statistika ostvarenih prodaja. Formula se ne ispisuje u UI-u. Sve pronađene ponude i linkovi ostaju u donjoj listi; kartice novih dijelova i ponovljeni linkovi iz bloka procjene su uklonjeni. Kolona prosječne prodajne u tabeli zadržava odvojeni izračun opisan iznad.
+
+Okvirne cijene u detaljima i tabeli prikazuju se zaokružene na najbližih 10, bez decimala (261,63 → 260). Izvorni iznosi ponuda i unesene prodajne cijene ostaju nepromijenjeni; zaokruživanje se primjenjuje tek nakon izračuna i konverzije valute.
+
+Zajednički razmaci definirani su u app/spacing.css: sekcije 24 px, polja 16 px, oznake 8 px; simetričan padding dijaloga/kartica je 24 px na desktopu i 16 px na mobilnom prikazu. Razmake između blokova kontrolira roditeljski kontejner, uključujući opcionalne tržišne reference i detalje artikla.
+
+## Provjera referentnih slika
+
+Referentne slike se preuzimaju sa stranica proizvoda s tačnim OEM brojem, uključujući sufiks. Slika mora pripadati odgovarajućem Product zapisu; generički og:image prihvaća se samo ako postoji stvarni img element s tom slikom i OEM oznakom. Odbacuju se zaglavlja, banneri, logotipi, /undefined URL-ovi i nečitljive slikovne datoteke. Dodatno se provjeravaju vrsta dijela, suprotna strana i model vozila prema naslovu/opisu proizvoda. To je provjera izvora i metapodataka, ne garancija vizuelnog sadržaja pogrešno označenog oglasa.
+
+Uz novu sliku čuvaju se izvor, OEM i naslov proizvoda. Neprovjereni AI URL-ovi i ranije slike više se ne koriste kao rezervni rezultat neuspjele dopune. Stari zapisi ulaze u jednokratnu pozadinsku ponovnu provjeru, zatim vrijedi redovni interval dopune. Novi cache v12 sprečava ponovno učitavanje starog rezultata pretrage. scripts/repair-reference-images.sql arhivira i uklanja poznate generičke/neispravne reference; korisničke fotografije i cijene ne mijenja.
+
+## Skeniranje s više fotografija
+
+Skeniranje prihvaća 1–3 fotografije istog dijela: cijeli dio izvana, poleđinu i etiketu/utisnuti OEM. Dodavanje slike ne pokreće automatski analizu; korisnik bira obradu jedne ili svih dodanih slika. Thumbnaili su u jednom redu, rezultati i reference ispod. Sve fotografije ulaze u jedan zahtjev za prepoznavanje, s prioritetom marke/modela i naziva. Jasna etiketa dopunjava vanjski pogled, a suprotna strana ne smije preokrenuti zaključak lijevo/desno. Cache obuhvaća cijeli skup fotografija.
+
+Slike se prenose u nacrt i zajedno spremaju uz artikal. Pretraži internet dostupan je u skeneru i nacrtu prije objave: potvrđena OEM oznaka traži pune reference i cijene, a bez oznake koriste se označene slične BiH ponude prema nazivu/vozilu. Internet pretraga sama ne objavljuje artikal niti prepisuje očitani naziv/model. Skupa vizuelna web-usporedba pokreće se samo na zahtjev; automatska početna obrada ostaje usmjerena na identitet. Integracijski testovi provjeravaju više slika i tok, ne garantiraju tačnost vizuelnog prepoznavanja svih dijelova.
+
+## Ujednačeni nazivi
+
+Nazivi farova i štopki koriste redoslijed strana, tehnologija, dio: Lijevi Bixenon far, Desni LED far, Lijeva Matrix LED štopka. Oznake unutrašnja/vanjska se ne prikazuju u nazivima štopki. Vozila koriste Marka Model (postojeća oznaka), godište; važna karoserija ili izvedba ostaje iza razdjelnika. Nepoznati kodovi i završne godine se ne dopunjavaju napamet. Pravila se primjenjuju pri spremanju i uređivanju. scripts/standardize-labels.cjs prikazuje pregled; --apply upisuje promjene u transakciji i čuva prethodne nazive u _label_history. Cijene, fotografije, OEM brojevi i postojeće tržišne reference ostaju sačuvani.

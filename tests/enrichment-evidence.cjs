@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),Module=require('node:module'),ts=require('typescript');
 require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);
-const original=Module._load;
+const original=Module._load;let productAvailable=false;
 Module._load=function(id,parent,main){
- if(id==='./product-page')return {loadProductPage:async()=>null,loadReferenceImage:async()=>null};
+ if(id==='./product-page')return {loadProductPage:async()=>productAvailable?{url:page,title:'Audi A6 rear bumper',description:'',images:[image],structuredOffers:[]}:null,loadReferenceImage:async(url)=>productAvailable?url:null};
  if(id==='./exchange')return {euroRates:async()=>null};
  return original.call(this,id,parent,main);
 };
@@ -26,7 +26,7 @@ global.fetch=async(url,options)=>Response.json({candidates:[JSON.parse(options.b
  assert.deepEqual(groundedImageCandidates(imageBlock.replace(number,number+'A'),[source],[support],number),[]);
  assert.deepEqual(groundedImageCandidates(imageBlock,[source],[{...support,groundingChunkIndices:[9]}],number),[]);
  const result=await geminiLookup(number);
- assert.equal(result.verified,true);assert.deepEqual(result.photos_reference,[image]);
+ assert.equal(result.verified,true);assert.deepEqual(result.photos_reference,[]);
  assert.equal(result.offers.length,0,'unavailable exchange rate must not invent EUR');
  assert.equal(result.reference_offers[0].price,2999,'retain original price when FX unavailable');
  assert.equal(result.reference_offers[0].currency,'CZK');
@@ -36,11 +36,11 @@ global.fetch=async(url,options)=>Response.json({candidates:[JSON.parse(options.b
  const parsed=parseMarketLines(rows.join('\n'),rowCandidate,number,[source]);assert.equal(parsed.offers.length,1);assert.equal(parsed.images.length,1);
  assert.equal(parseMarketLines(rows.join('\n'),{groundingMetadata:{}},number,[source]).offers.length,0,'uncited offer rejected');
  let calls=0;global.fetch=async(url,options)=>{assert.ok(JSON.parse(options.body).tools,'market rows never require a second extraction call');calls++;return Response.json({candidates:[{...rowCandidate,content:{parts:[{text:rows.join('\n')}]}}]});};
- const fast=await geminiLookup(number);assert.equal(calls,2,'one broad search and one targeted BiH search');assert.equal(fast.reference_offers.length,1);assert.equal(fast.photos_reference[0],image);
+ const fast=await geminiLookup(number);assert.equal(calls,2,'one broad search and one targeted BiH search');assert.equal(fast.reference_offers.length,1);assert.equal(fast.photos_reference.length,0);
  const uncertainRows=[rows[0],`OFFER|${number}|EU|used|250|EUR|unknown|${page}|Audi rear bumper`,`IMAGE|${number}|${image}|${page}|Rear bumper`];
  const uncertainCandidate={groundingMetadata:{...rowCandidate.groundingMetadata,groundingSupports:uncertainRows.map(text=>({segment:{text},groundingChunkIndices:[0]}))}};
  global.fetch=async()=>Response.json({candidates:[{...uncertainCandidate,content:{parts:[{text:uncertainRows.join('\n')}]}}]});
- const uncertain=await geminiLookup(number);assert.equal(uncertain.reference_offers[0].price,250);assert.equal(uncertain.reference_offers[0].originality,'unconfirmed');assert.equal(uncertain.reference_offers[0].verified_original_oem,false);assert.equal(uncertain.offers.length,0,'unconfirmed original must not enter OEM averages');assert.equal(uncertain.photos_reference.length,1,'images do not depend on originality keywords');
+ const uncertain=await geminiLookup(number);assert.equal(uncertain.reference_offers[0].price,250);assert.equal(uncertain.reference_offers[0].originality,'unconfirmed');assert.equal(uncertain.reference_offers[0].verified_original_oem,false);assert.equal(uncertain.offers.length,0,'unconfirmed original must not enter OEM averages');assert.equal(uncertain.photos_reference.length,0,'unreadable product pages cannot supply reference images');
  const localRow=`OFFER|${number}|BIH|used|300|BAM|Original Audi|https://local.example/artikal/42|Original Audi used bumper`;
  let localQueries=0;
  global.fetch=async(url,options)=>{const prompt=JSON.parse(options.body).contents[0].parts[0].text;if(prompt.includes('FOCUS ONLY ON BOSNIA')){localQueries++;return Response.json({candidates:[{content:{parts:[{text:localRow}]},groundingMetadata:{groundingChunks:[{web:{uri:'https://local.example/artikal/42',title:'local.example'}}],groundingSupports:[{segment:{text:localRow},groundingChunkIndices:[0]}]}}]});}return Response.json({candidates:[{...rowCandidate,content:{parts:[{text:rows.join('\n')}]}}]});};
@@ -60,5 +60,6 @@ global.fetch=async(url,options)=>Response.json({candidates:[JSON.parse(options.b
  assert.equal(newSearches,1,'a used BiH offer must not suppress search for new OEM');
  assert.equal(both.reference_offers.find(o=>o.market==='BIH'&&o.condition==='new').price,1250,'localized new listing in KM is parsed correctly');
  assert.equal(both.reference_offers.find(o=>o.market==='BIH'&&o.condition==='used').price,300);
+ productAvailable=true;const checkedImages=await geminiLookup(number);assert.deepEqual(checkedImages.photos_reference,[image]);assert.equal(checkedImages.image_policy,'exact-product-v1');assert.equal(checkedImages.reference_images[0].source,page);
  console.log('Enrichment evidence checks passed: multiline citations, image attribution, native prices and blocked-page fallback.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

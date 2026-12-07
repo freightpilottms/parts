@@ -4,6 +4,7 @@ import {gunzipSync,brotliDecompressSync,inflateSync} from 'node:zlib';
 import {lookup} from 'node:dns/promises';
 import {BlockList,isIP} from 'node:net';
 import {normalize} from './shared';
+import {safeReferenceUrl} from './reference-images';
 
 const blocked=new BlockList(),blocked6=new BlockList();
 for(const [address,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.168.0.0',16],['192.0.0.0',24],['198.18.0.0',15],['224.0.0.0',4],['240.0.0.0',4]] as const)blocked.addSubnet(address,prefix,'ipv4');
@@ -11,7 +12,7 @@ for(const [address,prefix] of [['::',128],['::1',128],['::ffff:0:0',96],['fc00::
 export function publicAddress(address:string){const family=isIP(address);return family!==0&&(family!==6||/^[23]/.test(address))&&!(family===4?blocked.check(address,'ipv4'):blocked6.check(address,'ipv6'));}
 const decode=(s:string)=>s.replace(/&(?:amp|quot|apos|lt|gt|nbsp);|&#(?:x[0-9a-f]+|\d+);/gi,m=>{const names:Record<string,string>={'&amp;':'&','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>','&nbsp;':' '};if(names[m.toLowerCase()])return names[m.toLowerCase()];const n=parseInt(m.slice(m[2].toLowerCase()==='x'?3:2,-1),m[2].toLowerCase()==='x'?16:10);return n>0&&n<=0x10ffff?String.fromCodePoint(n):'';});
 const text=(s:string)=>decode(s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim();
-function imageUrl(value:unknown,base:string){try{const u=new URL(String(value),base);return u.protocol==='https:'&&!u.username&&!u.password&&!/(?:logo|placeholder|no[-_]image|favicon)/i.test(u.pathname)?u.href:'';}catch{return '';}}
+function imageUrl(value:unknown,base:string){if(typeof value!=='string'||!value.trim())return '';try{return safeReferenceUrl(new URL(value,base).href);}catch{return '';}}
 export function parseProductPage(html:string,url:string,number:string,strictNumber=false){
  const meta:Record<string,string>={};
  for(const match of html.matchAll(/<meta\b[^>]*>/gi)){const attrs:Record<string,string>={};for(const a of match[0].matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g))attrs[a[1].toLowerCase()]=decode(a[3]);const key=attrs.property||attrs.name;if(key)meta[key.toLowerCase()]=attrs.content||'';}
@@ -25,7 +26,14 @@ export function parseProductPage(html:string,url:string,number:string,strictNumb
  // No broad body-text match: category pages often mention unrelated OEM numbers.
  if(!product&&!exact(title))return null;
  const description=product?text(String(product.description||'')):meta['og:description']||meta.description||'';
- const images=(product?.image?[product.image].flat().map(im=>typeof im==='object'?im?.url:im):[meta['og:image']]).map(im=>imageUrl(im,url)).filter(Boolean).slice(0,3);
+ // Product.image belongs to the matched product. A site's og:image is often
+ // its generic header: accept it only when an actual img ties it to this OEM.
+ const og=imageUrl(meta['og:image'],url);
+ const tiedOg=og&&[...html.matchAll(/<img\b[^>]*>/gi)].some(m=>{
+  const attrs:Record<string,string>={};for(const a of m[0].matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g))attrs[a[1].toLowerCase()]=decode(a[3]);
+  return imageUrl(attrs.src||attrs['data-src'],url)===og&&exact(attrs.alt||attrs.title);
+ });
+ const images=(product?.image?[product.image].flat().map(im=>typeof im==='object'?im?.url:im):tiedOg?[og]:[]).map(im=>imageUrl(im,url)).filter(Boolean).slice(0,3);
  const structuredOffers=product?[product.offers].flat().filter(Boolean):[];
  return {url,productNumber:String(product?.mpn||product?.productID||product?.sku||''),title:String(product?.name||title),description,text:text(html).slice(0,120000),images,structuredOffers};
 }

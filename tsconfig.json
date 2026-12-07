@@ -29,12 +29,35 @@
     }
   },
   "include": [
-    "next-env.d.ts",
     "**/*.ts",
     "**/*.tsx",
-    ".next/types/**/*.ts"
+    ".next-background/types/**/*.ts",
+    ".next-bih-currency/types/**/*.ts",
+    ".next-evidence/types/**/*.ts",
+    ".next-export-check/types/**/*.ts",
+    ".next-full-search/types/**/*.ts",
+    ".next-local-3333/types/**/*.ts",
+    ".next-local-db-check/types/**/*.ts",
+    ".next-login-final/types/**/*.ts",
+    ".next-login-verify/types/**/*.ts",
+    ".next-market/types/**/*.ts",
+    ".next-mobile-verify/types/**/*.ts",
+    ".next-oem-final/types/**/*.ts",
+    ".next-owner-verify/types/**/*.ts",
+    ".next-preview/types/**/*.ts",
+    ".next-pricing-final/types/**/*.ts",
+    ".next-pwa-verify/types/**/*.ts",
+    ".next-reference-final/types/**/*.ts",
+    ".next-search-verify/types/**/*.ts",
+    ".next-ux-final/types/**/*.ts",
+    ".next-verified/types/**/*.ts",
+    ".next/types/**/*.ts",
+    "next-env.d.ts",
+    ".next-scanner-final/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "release",
+    "deploy-checkout"
   ]
 }

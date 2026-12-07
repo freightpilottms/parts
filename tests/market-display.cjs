@@ -12,3 +12,13 @@ assert.ok(marketMoney(100,'BIH').endsWith(' KM'));
 assert.equal(categoryLabel('Lijeva zadnja stopka'),'Lijeva zadnja \u0161topka');
 const page=fs.readFileSync('app/page.tsx','utf8');assert.ok(page.includes('Pretra\u017ei Internet'));assert.ok(!/Pretrazi|Skladiste|Korisnicko|\ufffd|\u0012/.test(page));
 console.log('Market display checks passed: EUR/KM conversion, FX unavailable, zero, diacritics and legacy category labels.');
+
+const {offerLink}=require('../lib/offer-links.ts');
+const redirect='https://vertexaisearch.cloud.google.com/grounding-api-redirect/example';
+const src=[{url:redirect,title:'shop.example'}];
+assert.deepEqual(offerLink({url:redirect,evidence_quote:'OFFER|ABC123|BIH|used|500|BAM|Original|https://shop.example/parts/abc123|Part'},src),{url:'https://shop.example/parts/abc123',site:'shop.example'});
+assert.equal(offerLink({url:redirect,evidence_quote:'https://unrelated.example/part'},src).url,redirect);
+assert.equal(offerLink({url:'javascript:alert(1)'},[]).url,'');
+assert.equal(offerLink({url:'https://shop.example/',evidence_quote:'https://shop.example/parts/abc123'},[]).url,'https://shop.example/parts/abc123');
+assert.equal(offerLink({url:'https://www.shop.example/parts/abc123'},[]).site,'shop.example');
+console.log('Offer links: matching product pages, source labels and unsafe URL rejection passed.');

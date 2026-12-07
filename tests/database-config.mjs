@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {X509Certificate} from 'node:crypto';
+import {databaseConfig,pool} from '../lib/storage.mjs';
+const config=databaseConfig({DATABASE_URL:'postgresql://user:password@aws-0-eu-west-1.pooler.supabase.com:6543/postgres?sslmode=require'});
+assert.equal(config.ssl.rejectUnauthorized,true);
+assert.equal(new URL(config.connectionString).searchParams.has('sslmode'),false);
+assert.equal(new X509Certificate(config.ssl.ca).fingerprint256,'80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA');
+assert.equal(databaseConfig({DATABASE_URL:'postgresql://user:password@example.com/postgres'}).ssl.ca,undefined);
+assert.equal(databaseConfig({DATABASE_URL:'postgresql://user:password@evil.supabase.co.example.com/postgres'}).ssl.ca,undefined);
+assert.equal(databaseConfig({DATABASE_CA_CERT:'custom\\nca'}).ssl.ca,'custom\nca');
+await pool.end();console.log('Database TLS configuration: 6 checks passed.');

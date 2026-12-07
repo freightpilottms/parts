@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('fs'),ts=require('typescript');
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+const {itemOffers,usedOfferSummary}=require('../lib/used-offer-summary.ts');
+const offer=(price,extra={})=>({price,currency:'EUR',market:'EU',condition:'used',originality:'unconfirmed',url:'https://example.de/part/'+price,...extra});
+let result=usedOfferSummary([149,268].map(v=>offer(v)));
+assert.equal(result.eu.value,208.5);assert.equal(result.eu.count,2);
+assert.equal(result.bih.value,Math.round(268*1.95583*100)/100);assert.equal(result.estimate.value,result.bih.value);assert.equal(result.bih.approximate,true);
+result=usedOfferSummary([50,100,149,268].map(v=>offer(v)));
+assert.equal(result.eu.value,172.33);assert.equal(result.eu.count,3);
+result=usedOfferSummary([offer(149),offer(1000,{condition:'new'}),offer(999,{originality:'aftermarket'}),offer(300,{market:'BIH',currency:'BAM'}),offer(400,{market:'BIH',currency:'BAM'})]);
+assert.equal(result.eu.value,149);assert.equal(result.bih.value,400);assert.equal(result.bih.approximate,false);assert.equal(result.estimate.value,400);
+assert.equal(usedOfferSummary([offer(195.583,{currency:'BAM'})]).eu.value,100);
+assert.equal(usedOfferSummary([offer(400,{currency:'PLN',eur_rate:4})]).eu.value,100);
+assert.equal(usedOfferSummary([offer(400,{currency:'PLN'}),offer(0),offer(-1)]).estimate,null);
+const listing=offer(149),item={estimates:{_enrichment:{offers:[listing,offer(268),offer(900,{condition:'new'})]},EU_used:{offers:[listing]}}};
+assert.equal(itemOffers(item).length,3);assert.equal(usedOfferSummary(itemOffers(item)).eu.value,208.5);
+const page=fs.readFileSync('app/page.tsx','utf8');assert.ok(!page.includes('valuation-links'));assert.ok(!page.includes("['EU_new','EU novo']"));
+console.log('Used offer summary: top-three average, highest local, EU maximum converted to KM without markup, currency normalization, duplicate/new exclusion and all listing links passed.');

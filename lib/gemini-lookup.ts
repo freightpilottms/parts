@@ -1,3 +1,4 @@
+import {IMAGE_POLICY,referenceMatchesItem} from './reference-images';
 import {parseMarketLines} from './market-lines';
 import {loadProductPage,loadReferenceImage} from './product-page';
 import {verifiedOemOffer,verifiedListingPrice,listingOriginality,isGenuineOem,conditionFrom,quoteHasPrice} from './oem-pricing';
@@ -141,10 +142,8 @@ Up to 8 individual offers, 3 images. OEM means the vehicle manufacturer's factor
  if(!result.verified||identityOnly)return {...result,photo:null,photos_reference:[],offers:[]};
  const localSources=sources.filter((s:any)=>/\.ba\b/i.test(s.title)||new URL(s.url).hostname.endsWith('.ba'));
  const indexes=[...new Set<number>([...result.offers.filter((o:any)=>o.market==='BIH').map((o:any)=>o.source_index),...localSources.slice(0,3).map((s:any)=>s.index),...result.offers.map((o:any)=>o.source_index),...sources.map((s:any)=>s.index)])].slice(0,6);
- const supportedImageUrls=[...groundedImageCandidates(found.text,sources,found.candidate?.groundingMetadata?.groundingSupports||[],number),...selectReferenceImages(result,found.text,sources,number).filter((url:string)=>(found.candidate?.groundingMetadata?.groundingSupports||[]).some((support:any)=>String(support.segment?.text||'').includes(url)&&containsPartNumber(support.segment?.text||'',number)&&support.groundingChunkIndices?.includes(result.images?.find((im:any)=>im.url===url)?.source_index)))];
- const [pages,imageChecks,fx]=await Promise.all([
- Promise.all(indexes.map(async index=>{const source=sources.find((s:any)=>s.index===index);const urls=[...productLinksForSource(source,found.text,number),source.url];const loaded=await Promise.all([...new Set(urls)].map(url=>loadProductPage(url,number)));return {index,page:loaded.find(Boolean)||null};})),
- Promise.all(supportedImageUrls.map((url:string)=>loadReferenceImage(url))),
+ const [pages,fx]=await Promise.all([
+ Promise.all(indexes.map(async index=>{const source=sources.find((s:any)=>s.index===index);const urls=[...productLinksForSource(source,found.text,number),source.url];const loaded=await Promise.all([...new Set(urls)].map(url=>loadProductPage(url,number,true)));return {index,page:loaded.find(Boolean)||null};})),
  result.offers.some((o:any)=>!['EUR','BAM'].includes(o.currency))?euroRates():Promise.resolve(null)
  ]);
  const referenceOffers:any[]=[];
@@ -166,8 +165,12 @@ Up to 8 individual offers, 3 images. OEM means the vehicle manufacturer's factor
   if(price&&!referenceOffers.some(o=>o.url===price.url)){
    referenceOffers.push(price);offers.push(price);
   }
- } const photos=[...pages.flatMap(p=>p.page?.images||[]),...imageChecks.filter((url):url is string=>!!url),...supportedImageUrls].filter((url:string,index:number,all:string[])=>all.indexOf(url)===index).slice(0,3);
- return {...result,offers,reference_offers:referenceOffers,photo:photos[0]||null,photos_reference:photos};
+ }
+ const candidates=pages.flatMap(p=>(p.page?.images||[]).map((url:string)=>({url,source:p.page!.url,number,title:p.page!.title,description:p.page!.description})))
+  .filter((ref:any,i:number,all:any[])=>referenceMatchesItem(ref,{part_number:number,category:result.category})&&all.findIndex(r=>r.url===ref.url)===i).slice(0,6);
+ const verifiedImages=(await Promise.all(candidates.map(async(ref:any)=>await loadReferenceImage(ref.url)?ref:null))).filter(Boolean).slice(0,3);
+ const photos=verifiedImages.map((ref:any)=>ref.url);
+ return {...result,offers,reference_offers:referenceOffers,photo:photos[0]||null,photos_reference:photos,reference_images:verifiedImages,image_policy:IMAGE_POLICY};
  }catch{return {name:'',vehicle:'',category:'Ostali dijelovi',photo:null,offers:[],sources,verified:false};}
  }catch(e:any){if(e.name==='TimeoutError'||e.name==='AbortError')throw Object.assign(Error('Pretraga traje duže nego obično. Pokušajte ponovo.'),{status:504});throw e;}
 }

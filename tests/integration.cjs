@@ -9,7 +9,7 @@ process.env.PARTS_LOCAL_PREVIEW='1';process.env.PARTS_PREVIEW_PATH='memory://';p
 let lookupMode;
 const callbacks=[];let enrichmentCalls=0;let failEnrichment=false;let emptyEnrichment=false;let lastRefresh;
 const context=new AsyncLocalStorage();const original=Module._load;
-Module._load=function(id,parent,main){if(id==='@/lib/lookup'){const real=original.call(this,path.join(process.cwd(),'lib/lookup.ts'),parent,main);return {...real,lookup:async(number,refresh,identityOnly,...rest)=>{lookupMode={refresh,identityOnly};if(number==='MODETEST')return {name:'Test dio',vehicle:'Audi',estimates:{},sources:[]};return real.lookup(number,refresh,identityOnly,...rest);}};}if(id==='next/server')return {...original.call(this,id,parent,main),after:fn=>callbacks.push(fn)};if(id==='./lookup'&&parent.filename.endsWith('enrichment.ts'))return {lookup:async(number,refresh)=>{lastRefresh=refresh;enrichmentCalls++;if(failEnrichment)throw Error('Timeout');if(emptyEnrichment)return {name:'AI name',vehicle:'AI vehicle',estimates:{},sources:[]};return {name:'AI name',vehicle:'AI vehicle',photo:'https://example.com/exact.jpg',estimates:{EU_used:{value:100,count:1,basis:'verified_original_oem'}},sources:[]};}};if(id==='next/headers')return {cookies:async()=>context.getStore()};if(id.startsWith('@/'))id=path.join(process.cwd(),id.slice(2));return original.call(this,id,parent,main);};
+Module._load=function(id,parent,main){if(id==='./comparable-market'&&parent.filename.endsWith('enrichment.ts'))return {searchComparableMarket:async()=>null};if(id==='@/lib/lookup'){const real=original.call(this,path.join(process.cwd(),'lib/lookup.ts'),parent,main);return {...real,lookup:async(number,refresh,identityOnly,...rest)=>{lookupMode={refresh,identityOnly};if(number==='MODETEST')return {name:'Test dio',vehicle:'Audi',estimates:{},sources:[]};return real.lookup(number,refresh,identityOnly,...rest);}};}if(id==='next/server')return {...original.call(this,id,parent,main),after:fn=>callbacks.push(fn)};if(id==='./lookup'&&parent.filename.endsWith('enrichment.ts'))return {lookup:async(number,refresh)=>{lastRefresh=refresh;enrichmentCalls++;if(failEnrichment)throw Error('Timeout');if(emptyEnrichment)return {name:'AI name',vehicle:'AI vehicle',estimates:{},sources:[]};return {name:'AI name',vehicle:'AI vehicle',photo:'https://example.com/exact.jpg',image_policy:'exact-product-v1',reference_images:[{url:'https://example.com/exact.jpg',source:'https://example.com/product',number,title:'Audi A6 front bumper'}],estimates:{EU_used:{value:100,count:1,basis:'verified_original_oem'}},sources:[]};}};if(id==='next/headers')return {cookies:async()=>context.getStore()};if(id.startsWith('@/'))id=path.join(process.cwd(),id.slice(2));return original.call(this,id,parent,main);};
 require.extensions['.ts']=(m,file)=>{const code=fs.readFileSync(file,'utf8');m._compile(ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);};
 const {NextRequest}=require('next/server');const {GET,POST}=require('../app/api/[...path]/route.ts');
 const {pool}=require('../lib/storage.mjs');
@@ -50,6 +50,31 @@ try{
  check(cachedPhoto.status===304,'signed-in repeat request skips photo payload');
  const jpg=await call('photos/'+photo+'?download=1');
  check(jpg.res.headers.get('content-disposition').includes('.jpg"'),'download matches JPEG format');
+
+ const rotationPath='photos/'+photo+'/rotation';
+ check((await call(rotationPath,undefined,{jar:makeJar()})).status===401,'photo rotation metadata requires sign-in');
+ check((await call(rotationPath,{direction:'right',expected_rotation:0},{jar:makeJar()})).status===401,'anonymous photo rotation rejected');
+ check((await call(rotationPath)).body.rotation===0,'existing photo starts with zero rotation');
+ check((await call(rotationPath,{direction:'right',expected_rotation:0},{origin:'https://other.example'})).status===403,'cross-origin rotation rejected');
+ check((await call(rotationPath,{direction:'flip',expected_rotation:0})).status===400,'invalid rotation rejected');
+ const originalPhoto=(await pool.query('SELECT bytes FROM parts_app.photos WHERE id=$1',[photo])).rows[0].bytes;
+ const rotated=await call(rotationPath,{direction:'right',expected_rotation:0});
+ check(rotated.status===200&&rotated.body.rotation===90&&(await call(rotationPath)).body.rotation===90,'rotation saved and restored from database');
+ const rotatedFull=await call('photos/'+photo),rotatedInfo=await require('sharp')(Buffer.from(rotatedFull.body)).metadata();
+ check(rotatedInfo.width===600&&rotatedInfo.height===800,'full photo is served in saved orientation');
+ const rotatedThumb=await call('photos/'+photo+'?size=thumb',undefined,{headers:{'if-none-match':thumb.res.headers.get('etag')}});
+ const rotatedSmall=await require('sharp')(Buffer.from(rotatedThumb.body)).metadata();
+ check(rotatedThumb.status===200&&rotatedSmall.width===180&&rotatedSmall.height===240,'rotation updates thumbnail and invalidates old etag');
+ const rotatedDownload=await call('photos/'+photo+'?download=1');
+ check((await require('sharp')(Buffer.from(rotatedDownload.body)).metadata()).height===800,'download uses saved rotation');
+ check((await call(rotationPath,{direction:'right',expected_rotation:0})).status===409,'stale rotation cannot overwrite newer angle');
+ check(Buffer.from((await pool.query('SELECT bytes FROM parts_app.photos WHERE id=$1',[photo])).rows[0].bytes).equals(Buffer.from(originalPhoto)),'rotating does not recompress or replace original bytes');
+ check((await call(rotationPath,{direction:'left',expected_rotation:90})).body.rotation===0,'rotate left reverses right');
+ check((await call(rotationPath,{direction:'left',expected_rotation:0})).body.rotation===270,'left rotation wraps to 270');
+ await call(rotationPath,{direction:'right',expected_rotation:270});
+ const simultaneous=await Promise.all([call(rotationPath,{direction:'right',expected_rotation:0}),call(rotationPath,{direction:'right',expected_rotation:0})]);
+ check(simultaneous.filter(r=>r.status===200).length===1&&simultaneous.filter(r=>r.status===409).length===1,'concurrent rotations have one winner');
+ await call(rotationPath,{direction:'left',expected_rotation:90});
  const oldWebp=await require('sharp')(image).webp().toBuffer();
  const legacyPhoto=(await pool.query("INSERT INTO parts_app.photos(item_id,bytes,mime) VALUES($1,$2,'image/webp') RETURNING id",[id,oldWebp])).rows[0].id;
  const legacySmall=await call('photos/'+legacyPhoto+'?size=thumb');
@@ -146,6 +171,12 @@ try{
  check((await pool.query('SELECT estimates FROM parts_app.items WHERE id=$1',[emptyJob.body.id])).rows[0].estimates._enrichment.status==='partial','empty enrichment is partial instead of complete');
  await call('lookup?number=MODETEST');check(lookupMode.identityOnly===true,'main search keeps fast identity mode');
  await call('lookup?number=MODETEST&refresh=1&mode=full');check(lookupMode.identityOnly===false&&lookupMode.refresh===true,'Pretrazi Internet requests full fresh lookup');
+ const beforeResearch=Number((await pool.query('SELECT count(*) FROM parts_app.items')).rows[0].count);
+ const research=await call('scan/research',{name:'Prednji branik',vehicle:'Audi A6',category:'Prednji branik',number:'MODETEST',oem:true});
+ check(research.status===200&&lookupMode.identityOnly===false&&lookupMode.refresh===true,'scanner can run full internet research before saving');
+ check(Number((await pool.query('SELECT count(*) FROM parts_app.items')).rows[0].count)===beforeResearch,'pre-save research does not create an inventory item');
+ check((await call('scan/research',{name:'Prednji branik',vehicle:'',category:'Prednji branik'})).status===400,'pre-save research validates vehicle input');
+ check((await call('scan/research',{}, {jar:makeJar()})).status===401,'pre-save research requires authentication');
  emptyEnrichment=false;const completed=await call('items/'+emptyJob.body.id+'/enrich',{wait:true});
  check(completed.status===200&&completed.body.item.estimates._enrichment.status==='complete'&&callbacks.length===0,'manual article search returns saved results without polling');
  const scanned=await call('items',{...item,name:'Nosač zadnjeg svjetla',category:'Lijeva zadnja štopka',part_number:'4G9 807 511 P',markings:['ZX-9902']});
@@ -196,6 +227,18 @@ try{
   const resolved=resolveScanSide(name,category,view,label);
   check(resolved.name===expectedName&&resolved.category===expectedCategory,'photo side: '+view+' / '+label+' -> '+expectedName);
  }
+
+ check(resolveScanSide('Krilo','Lijevi blatobran','fender_nose_right','none').category==='Desni blatobran','wing synonym follows exterior geometry');
+ check(resolveScanSide('Blatobran','Lijevi blatobran','fender_nose_left','none','interior').category==='Ostali dijelovi','interior fender view cannot establish side');
+ check(resolveScanSide('Blatobran','Lijevi blatobran','fender_nose_left','LH','exterior',true).category==='Ostali dijelovi','mirrored fender requires confirmation');
+ check(resolveScanSide('Blatobran','Lijevi blatobran','fender_nose_left','RH').category==='Ostali dijelovi','contradictory fender marking and geometry withheld');
+ check(resolveScanSide('Zadnje krilo','Lijevi blatobran','fender_nose_left','LH').category==='Ostali dijelovi','rear quarter cannot become front wing');
+ const {resolveBumper}=require('../lib/scan-orientation.ts');
+ check(resolveBumper('Branik','Prednji branik','front',['Usis zraka','Otvori maglenki'],'exterior').category==='Prednji branik','front bumper requires two visible features');
+ check(resolveBumper('Branik','Prednji branik','rear',['Izrez auspuha','Bočni reflektori'],'exterior').category==='Zadnji branik','rear geometry overrides initial front bumper guess');
+ check(resolveBumper('Prednji branik','Prednji branik','front',['Boja'],'exterior').category==='Ostali dijelovi','single generic clue cannot establish bumper position');
+ check(resolveBumper('Prednji branik','Prednji branik','front',['Usis','Usis'],'exterior').category==='Ostali dijelovi','duplicate clues are not independent evidence');
+ check(resolveBumper('Nosač branika','Prednji branik','front',['Usis','Maglenke'],'exterior').category==='Ostali dijelovi','bumper bracket is not a complete bumper');
  const {usedValue}=require('../lib/used-value.ts');
  const lamp={category:'Lijevi far',name:'Lijevi far H7',vehicle:'Golf 2016',price:470};
  check(usedValue(lamp,null,0,0).value===440,'H7 2015+ estimate blends the midpoint and asking price');
@@ -239,6 +282,29 @@ try{
  check((await call('items?'+filter+'&model=A7')).body.total===0,'mismatched make and model yields no rows');
  const csvFiltered=await call('items/export?format=csv&'+filter+'&model=Passat');
  check(Buffer.from(csvFiltered.body).toString().includes('FLT0')&&!Buffer.from(csvFiltered.body).toString().includes('FLT1'),'export respects make and model');
+
+ for(const size of [30,50,100,200]){
+  const paged=await call('items?status=all&page_size='+size);
+  check(paged.status===200&&paged.body.items.length<=size&&paged.body.pageSize===size,'page size '+size+' is supported');
+ }
+ check((await call('items?page_size=500')).status===400,'unsupported page size rejected');
+ const clamped=(await call('items?status=all&page_size=200&page=999')).body;
+ check(clamped.page===1&&clamped.items.length===clamped.total,'page clamped after filter or size change');
+ const {comparisons:compareSales,comparablePart,trimOutliers}=require('../lib/used-value.ts');
+ const baseComparable={id:'subject',normalized:'SUBJECT',name:'Lijevi far biksenon',category:'Lijevi far',vehicle:'Audi A6 4G (2011–2014)',price:750};
+ const salePeers=[700,750,800,9000].map((sold_price,i)=>({...baseComparable,id:'peer'+i,normalized:'OTHER'+i,status:'sold',recent:true,eligible:true,sold_price}));
+ const sampled=compareSales(salePeers,baseComparable);
+ check(sampled.salesAverage.value===750&&sampled.salesAverage.count===3&&sampled.salesAverage.basis==='similar','similar sales average removes a large outlier and reports sample count');
+ check(compareSales(salePeers.slice(0,2),baseComparable).salesAverage===null,'similar average requires three sales');
+ check(!comparablePart({...baseComparable,name:'Lijevi far Matrix'},baseComparable),'similarity excludes different lamp technology');
+ check(!comparablePart({...baseComparable,vehicle:'Audi A6 4G (2015–2018)'},baseComparable),'similarity excludes facelift year ranges');
+ check(comparablePart({...baseComparable,name:'Biksenon far lijevi'},baseComparable),'similarity tolerates word order without changing variant');
+ check(compareSales(salePeers.map(r=>({...r,recent:false})),baseComparable).salesAverage===null,'old sales do not enter current market sample');
+ check(compareSales(salePeers.map(r=>({...r,status:'available',price:r.sold_price})),baseComparable).salesAverage===null,'asking prices are not labelled realized sales');
+ check(compareSales(salePeers,{...baseComparable,estimates:{_scan_fitment:'pending'}}).salesAverage===null,'unconfirmed identity cannot borrow comparable sales');
+ const withLocal={...baseComparable,estimates:{BIH_used:{basis:'verified_original_oem',value:650,count:2},_enrichment:{updated_at:new Date().toISOString()}}};
+ check(compareSales([],withLocal).salesAverage.basis==='bih_offers'&&compareSales([],withLocal).salesAverage.value===650,'verified local listing average explicitly distinguished from realized sales');
+ check(compareSales([],{...withLocal,estimates:{...withLocal.estimates,_enrichment:{updated_at:'2020-01-01'}}}).salesAverage===null,'stale local listings cannot appear as current average');
  const {verifyFitment}=require('../lib/scan-fitment.ts');
  const lampPage={title:'Far Range Rover Sport L320',url:'https://seller.example/part'};
  const lampPage2={...lampPage,url:'https://another.test/part'};
@@ -253,9 +319,9 @@ try{
  const beforeScan=(await call('stats')).body;
  const scan=(await call('items',{...item,scan_entry:true,part_number:'FIN789',vehicle:'Land Rover Discovery 3',visual_vehicle:'Range Rover Sport',enrich_after_save:true})).body;
  check(scan.estimates._visual_vehicle==='Range Rover Sport','photo model remains visible independently of verified fitment');
- check(scan.estimates._scan_fitment==='pending'&&!scan.estimates._enrichment&&scan.vehicle==='Vozilo nije utvrđeno','unverified scan clears model, estimates and automatic research');
+ check(scan.estimates._scan_fitment==='pending'&&!scan.estimates._enrichment&&scan.vehicle==='Land Rover Discovery 3','unverified scan preserves suggested model without claiming catalogue verification');
  const afterScan=(await call('stats')).body;
- check(afterScan.missing-beforeScan.missing===1&&afterScan.inventory===beforeScan.inventory,'unverified scan excluded even when same-number price exists');
+ check(afterScan.valued_count-beforeScan.valued_count===1&&afterScan.inventory-beforeScan.inventory===Number(scan.price),'unverified scan uses asking price without borrowing same-number market prices');
  check((await call('items/'+scan.id+'/enrich',{wait:true})).status===409,'scan retry requires physically checked OEM');
  const proof={part_number:'SCAN123',verified:true,name:item.name,category:item.category,vehicle:'Audi A6 C7',sources:[{title:'Catalogue',url:'https://catalog.example/part'}]};
  await pool.query("INSERT INTO parts_app.lookup_cache(normalized,data,expires) VALUES($1,$2,now()+interval '1 hour')",['scan-fitment-v1:SCAN123',JSON.stringify(proof)]);
@@ -265,7 +331,46 @@ try{
  const recovered=await call('items/'+scan.id+'/enrich',{wait:true,confirmed_oem:'SCAN-123'});
  check(recovered.status===200&&recovered.body.item.vehicle===proof.vehicle&&recovered.body.item.estimates._scan_fitment==='verified','physically checked OEM can resolve a pending scan');
  check(recovered.body.item.estimates._enrichment.reason==='identity'&&!recovered.body.item.estimates.EU_used,'market source naming a different model cannot set a price');
+
+ const fields=row=>({part_number:row.part_number,name:row.name,vehicle:row.vehicle,category:row.category,color:row.color||''});
+ const pendingManual=(await call('items',{...item,scan_entry:true,identity_confirmed:true,part_number:'INT-MANUAL',name:'Lijevi far biksenon',vehicle:'Audi A6 4G 2011–2014',category:'Lijevi far',price:750})).body;
+ check(pendingManual.vehicle==='Audi A6 (4G), 2011–2014'&&pendingManual.estimates._scan_fitment==='manual','explicit manual scan confirmation survives save');
+ check(Math.abs(usedValue(pendingManual,null,0,0).value-783.33)<0.01,'biksenon provisional valuation blends band and asking price');
+ const beforeInternal=enrichmentCalls;
+ check((await call('items/'+pendingManual.id+'/enrich',{wait:true})).status===200&&enrichmentCalls===beforeInternal,'manually confirmed internal part permits comparable search without fabricated OEM research');
+ const originalDetails=fields(verified.body);
+ const changedDetails={...originalDetails,name:'Desni far',vehicle:'Audi A6 (4G), 2011–2014',category:'Desni far'};
+ const editRoute='items/'+verified.body.id+'/details';
+ check((await call(editRoute,{expected:originalDetails,details:changedDetails},{jar:makeJar()})).status===401,'identity editing requires authentication');
+ await pool.query('UPDATE parts_app.items SET estimates=estimates || $2::jsonb WHERE id=$1',[verified.body.id,JSON.stringify({EU_used:{value:900,basis:'verified_original_oem'},_enrichment:{status:'complete',images:['https://old.example/photo']}})]);
+ const edited=await call(editRoute,{expected:originalDetails,details:changedDetails,identity_confirmed:true});
+ check(edited.status===200&&edited.body.item.name==='Desni far'&&edited.body.item.estimates._scan_fitment==='manual','identity editing saves corrected name model and category');
+ check(!edited.body.item.estimates.EU_used&&!edited.body.item.estimates._enrichment&&edited.body.item.sources.length===0,'identity change invalidates stale market prices and images');
+ check((await call(editRoute,{expected:originalDetails,details:changedDetails})).status===409,'stale identity edit cannot overwrite newer data');
+ check((await call(editRoute,{expected:changedDetails,details:{...changedDetails,name:''}})).status===400,'identity edit validates required fields');
+ const colorOnly=await call(editRoute,{expected:changedDetails,details:{...changedDetails,color:'Crna'}});
+ check(colorOnly.status===200&&colorOnly.body.item.estimates._scan_fitment==='manual','color edit preserves identity confirmation');
+ const audit=(await pool.query("SELECT details FROM parts_app.activity WHERE item_id=$1 AND action='details' ORDER BY id LIMIT 1",[verified.body.id])).rows[0];
+ check(audit.details.previous.vehicle===originalDetails.vehicle&&audit.details.current.vehicle===changedDetails.vehicle,'identity edit retains before and after audit');
+ await call('items/'+verified.body.id+'/sell',{price:100});
+ check((await call(editRoute,{expected:fields(colorOnly.body.item),details:changedDetails})).status===409,'sold article identity cannot be changed');
  const {identifyVisually}=require('../lib/visual-search.ts');
+ const scanFetch=global.fetch,scanKey=process.env.GEMINI_API_KEY;
+ try{
+  process.env.GEMINI_API_KEY='test';
+  let scanImageCount=0;
+  global.fetch=async(url,options)=>{scanImageCount=JSON.parse(options.body).contents[0].parts.filter(p=>p.inlineData).length;return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({name:'Far biksenon',vehicle:'Audi A6 4G (2011–2014)',category:'Lijevi far',markings:[],view:'exterior',mirrored:false,vehicleConfidence:'high',bumperPosition:'unknown',positionEvidence:[],orientation:'lamp_outer_edge_right',sideMark:'LH',visual:{models:['Audi A6'],part:'headlight',side:'left'}})}]}}]});};
+  const reading=await require('../lib/scan-part.ts').scanPart(image);
+  check(reading.vehicle==='Audi A6 4G (2011–2014)'&&reading.name.includes('biksenon'),'photo recognition retains vehicle and part variant for the draft');
+  const multi=new FormData();for(let i=0;i<3;i++)multi.append('photos',new Blob([image],{type:'image/jpeg'}),'photo'+i+'.jpg');
+  const scannedMulti=await call('scan',multi);check(scannedMulti.status===200&&scanImageCount===3&&scannedMulti.body.vehicle.includes('Audi A6'),'three photos processed together in one vehicle identification request');
+  const overflow=new FormData();for(let i=0;i<4;i++)overflow.append('photos',new Blob([image],{type:'image/jpeg'}),'photo.jpg');
+  check((await call('scan',overflow)).status===400,'four scanner photos rejected');
+  check((await call('scan',new FormData())).status===400,'empty scanner batch rejected');
+  check((await call('scan',multi,{jar:makeJar()})).status===401,'multi-photo recognition requires login');
+  global.fetch=async()=>{throw Error('Repeated photo must use cache');};
+  check((await require('../lib/scan-part.ts').scanPart(image)).name===reading.name,'repeat photo reuses short-lived recognition cache without remote calls');
+ }finally{global.fetch=scanFetch;if(scanKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=scanKey;}
  const actualFetch=global.fetch;
  const fixturePhoto=await require('sharp')(Buffer.from('<svg width="180" height="180"><rect width="180" height="180" fill="white"/><circle cx="90" cy="90" r="76" fill="#202020"/></svg>')).jpeg().toBuffer();
  try{
@@ -279,6 +384,47 @@ try{
   const compared=await identifyVisually(fixturePhoto,{models:['Audi Q5'],part:'rear bumper',side:'unknown'},[]);
   check(compared.match?.vehicle==='Audi A4','reference image can identify a model missing from the initial guesses without OEM');
  }finally{global.fetch=actualFetch;}
+
+
+ const {vehiclePairs,vehicleCatalog}=require('../lib/vehicle-filters.ts');
+ check(vehiclePairs('Audi Q4 e-tron, 2021–2025')[0].model==='Q4 e-tron','vehicle filters preserve electric model designation');
+ check(JSON.stringify(vehiclePairs('Volkswagen Tiguan (II / AD1 / AX1), 2020–'))===JSON.stringify([{make:'Volkswagen',model:'Tiguan'}]),'vehicle filters exclude chassis aliases');
+ check(vehiclePairs('Volkswagen Caddy (V), 2020– · MPV / Cargo').length===1,'vehicle filters exclude body styles');
+ check(vehiclePairs('Citroën C4 Picasso (II) / Grand C4 Picasso (II), 2013–2016').map(p=>p.model).join('|')==='C4 Picasso|Grand C4 Picasso','vehicle filters preserve full compound models');
+ check(vehiclePairs('Ford Transit Courier / Tourneo Courier, 2014–').map(p=>p.model).join('|')==='Transit Courier|Tourneo Courier','vehicle filters preserve Ford model families');
+ check(vehiclePairs('Mercedes-Benz GLC (X253), 2015–2019')[0].model==='GLC','vehicle filters preserve model abbreviations');
+ check(vehiclePairs('Volkswagen ID.4 (E21) / ID.5, 2020–').map(p=>p.model).join('|')==='ID.4|ID.5','vehicle filters preserve genuine alternatives');
+ check(vehicleCatalog(['Citroën C4 Picasso (II) / Grand C4 Picasso (II), 2013–2016'],'Citroën','Grand C4 Picasso').matching.length===1,'full model filter matches inventory');
+ const {knownScanCandidates,sameScanVehicle}=require('../lib/scan-identity.ts');
+ check(sameScanVehicle('Volkswagen Multivan (T6), 2015–2019','Volkswagen Transporter T6 / Multivan / Caravelle / California (2015-2019)'),'market fitment accepts explicit Multivan in T6 model list');
+ check(!sameScanVehicle('Volkswagen Multivan (T6), 2015–2019','Volkswagen Multivan T5 (2015-2019)'),'market fitment rejects different Transporter generation');
+ check(!sameScanVehicle('Volkswagen Multivan (T6), 2015–2019','Volkswagen Golf T6 (2015-2019)'),'market fitment rejects different named model');
+ check(sameScanVehicle('Audi A6 C7','Audi A6 C7 2011–2014')&&!sameScanVehicle('Audi A6 C7','Audi A6 C8 2018–2024'),'known suggestion distinguishes chassis generations');
+ const known=await knownScanCandidates({category:item.category,vehicle:'Audi A6 C7',markings:[{kind:'OEM',value:'4g0 807 065'}]});
+ check(known.length>0&&known.every(k=>k.part_number.replace(/[^a-z0-9]/gi,'').toUpperCase()==='4G0807065'),'read OEM resolves known identity without internet');
+ const wrongSide=await knownScanCandidates({category:'Desni blatobran',vehicle:'Audi A6 C7',markings:[{kind:'OEM',value:'4G0807065'}]});
+ check(wrongSide.every(k=>k.conflict),'known OEM with different component warns instead of silent replacement');
+ check(!sameScanVehicle('Audi A6 4G 2011–2014','Audi A6 C7 2015–2018')&&sameScanVehicle('Audi A6 4G 2011–2014','Audi A6 C7 2011–2014'),'known references respect facelift years and equivalent chassis codes');
+ check((await knownScanCandidates({category:'Ostali dijelovi',vehicle:'',markings:[]})).length===0,'unknown shape does not invent a part number');
+ await pool.query('INSERT INTO parts_app.items(part_number,normalized,name,vehicle,category,owner_id,price,created_by) VALUES($1,$1,$2,$3,$4,$5,100,$5)',['C8TEST123','Lijevi LED far','Audi A6 C8 (4K) (2018–)','Lijevi far',me.id]);
+ const constrained=await knownScanCandidates({name:'Lijevi LED far',category:'Lijevi far',vehicle:'Audi A6 C7',markings:[],visual:{models:['Audi A6 C8']}});
+ check(!constrained.some(k=>k.part_number==='C8TEST123'),'alternative visual guesses cannot override recognized generation');
+ const cachedKnown=await knownScanCandidates({category:proof.category,vehicle:proof.vehicle,markings:[{kind:'OEM',value:'SCAN123'}]});
+ check(cachedKnown.some(k=>k.part_number.replace(/[^a-z0-9]/gi,'').toUpperCase()==='SCAN123'),'confirmed catalogue cache supplies known identity');
+ const fastKnown=await call('items',{...item,scan_entry:true,identity_confirmed:true,enrich_after_save:true,part_number:'FAST123',vehicle:'Audi A6 C7'});
+ check(fastKnown.status===201&&fastKnown.body.estimates._scan_fitment==='manual'&&fastKnown.body.estimates._enrichment.status==='pending','confirmed known identity saves before deferred prices and images');
+ const {enrichNext}=require('../lib/enrichment.ts');
+ const backgroundKey=process.env.GEMINI_API_KEY;
+ process.env.GEMINI_API_KEY='fixture';
+ try{
+  await pool.query("INSERT INTO parts_app.lookup_cache(normalized,data,expires) VALUES('parts:background-enrichment-lease','{}',now()+interval '2 minutes') ON CONFLICT(normalized) DO UPDATE SET expires=excluded.expires");
+  check((await enrichNext()).status==='busy','background worker respects shared lease across tabs');
+  await pool.query("UPDATE parts_app.lookup_cache SET expires=now()-interval '1 minute' WHERE normalized='parts:background-enrichment-lease'");
+  const beforeJobs=enrichmentCalls;
+  const job=await enrichNext();
+  check(job.status==='processed'&&enrichmentCalls===beforeJobs+1,'expired lease recovered and only one item researched per tick');
+  check(!(await pool.query("SELECT 1 FROM parts_app.lookup_cache WHERE normalized='parts:background-enrichment-lease'")).rows.length,'background lease released after processing');
+ }finally{if(backgroundKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=backgroundKey;}
  await call('logout',{});check((await call('items')).status===401,'logout invalidates session');
  const r=await pool.query("SELECT has_schema_privilege('anon','parts_app','USAGE') AS allowed");check(r.rows[0].allowed===false,'public database schema access revoked');
  console.log(`${checks} integration checks passed.`);

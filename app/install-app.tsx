@@ -10,7 +10,15 @@ export default function InstallApp(){
   setInstalled(isStandalone());setIos(/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1));
   const offer=(event:Event)=>{event.preventDefault();setPrompt(event as InstallPrompt);};const done=()=>{setInstalled(true);setPrompt(null);setHelp(false);};const changed=()=>setInstalled(isStandalone());
   window.addEventListener('beforeinstallprompt',offer);window.addEventListener('appinstalled',done);media.addEventListener('change',changed);
-  if('serviceWorker' in navigator&&window.isSecureContext)navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});
+  if('serviceWorker' in navigator&&window.isSecureContext){
+   if(process.env.NODE_ENV==='development'){
+    navigator.serviceWorker.getRegistration('/').then(registration=>{
+     if(registration?.active?.scriptURL===new URL('/sw.js',location.origin).href)return registration.unregister();
+    }).catch(()=>{});
+   }else{
+    navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'none'}).catch(()=>{});
+   }
+  }
   return()=>{window.removeEventListener('beforeinstallprompt',offer);window.removeEventListener('appinstalled',done);media.removeEventListener('change',changed);};
  },[]);
  useEffect(()=>{if(help)dialog.current?.showModal();else dialog.current?.close();},[help]);

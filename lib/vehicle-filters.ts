@@ -16,11 +16,15 @@ const title=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1).toLowerCase();
 function modelLabel(make:string,text:string){
  const clean=text.trim().replace(/^[\s:,-]+/,'').trim();
  if(!clean||/^(?:\d{4}\b|\(|\/|nepoznat|nije|unknown|razni)/i.test(clean))return '';
+ const named=clean.match(/^(grand c4 (?:picasso|spacetourer)|c4 (?:picasso|spacetourer)|(?:transit|tourneo) (?:courier|connect|custom)|(?:s?q\d+) e-tron|enyaq iv)\b/i);
+ if(named)return named[0].split(/\s+/).map(w=>/^c4$|^s?q\d+$/i.test(w)?w.toUpperCase():/^iv$/i.test(w)?'iV':/^e-tron$/i.test(w)?'e-tron':title(w)).join(' ');
  if(make==='BMW'){
   const series=clean.match(/^(?:serija\s*(\d)|(\d)\s*[- ]?(?:series|er|serija)\b|([1-8])\b)/i);
   if(series)return 'Serija '+(series[1]||series[2]||series[3]);
  }
  if(make==='Mercedes-Benz'){
+  const suv=clean.match(/^(GLA|GLB|GLC|GLE|GLS|GLK|CLA|CLS|SLK|SLC|AMG GT)\b/i);
+  if(suv)return suv[0].toUpperCase();
   const cls=clean.match(/^([abcegsv])(?:\s*[- ]?\s*(?:class|klasse|klasa))?\b/i);
   if(cls)return cls[1].toUpperCase()+'-klasa';
  }
@@ -29,6 +33,9 @@ function modelLabel(make:string,text:string){
  return word.split(' ').map(w=>/\d|^[xiecqsg]$|^[a-z]{1,2}-[a-z]{1,3}$/i.test(w)?w.toUpperCase():title(w)).join(' ');
 }
 export function vehiclePairs(vehicle:string){
+ // Parentheses contain chassis/generation codes, not alternative models.
+ // The middle-dot suffix describes the body style, never another model.
+ vehicle=vehicle.split('·')[0].replace(/\([^)]*\)/g,' ');
  const parts:{make:string,model:string}[]=[];
  const matches=Array.from(fold(vehicle).matchAll(makePattern));
  for(const [i,m] of matches.entries()){
@@ -37,7 +44,7 @@ export function vehiclePairs(vehicle:string){
   parts.push({make,model:modelLabel(make,description)});
   // Additional models are often written without repeating the make, e.g. "Audi A6 / A7".
   for(const entry of description.split(/\s*[/;]\s*/).slice(1)){
-   if(!/^[\p{L}]/u.test(entry)||/^(?:avant|karavan|limuzina|sedan|sportback|coupe|cabrio|facelift|lci|hatchback|quattro|allroad|touring|variant|\w?\d{2,3}\b|[bc]\d\b|[ivx]+\b)/i.test(entry))continue;
+   if(!/^[\p{L}\d]/u.test(entry)||/^(?:avant|karavan|limuzina|sedan|sportback|coupe|cabrio|facelift|lci|hatchback|quattro|allroad|touring|variant|cargo|suv|mpv|podizna|ad1|ax1|\w?\d{2,3}\b|[bc]\d\b|[ivx]+\b)/i.test(entry))continue;
    const model=modelLabel(make,entry);
    if(model)parts.push({make,model});
   }

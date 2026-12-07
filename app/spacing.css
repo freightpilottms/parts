@@ -1,0 +1,118 @@
+/* Shared spacing rhythm. Containers own the gap, so adjacent blocks cannot
+   accidentally lose or double their spacing when optional content is absent. */
+:root {
+  --space-label: 8px;
+  --space-control: 12px;
+  --space-field: 16px;
+  --space-section: 24px;
+  --space-inset: 24px;
+}
+@media (max-width:760px) { :root { --space-inset: 16px; } }
+
+.modal-head,.modal-body,.modal-actions,
+.modal-shell .modal-head,.modal-shell .modal-body,.modal-shell .modal-actions {
+  padding: var(--space-inset);
+}
+.modal-shell .modal-actions {
+  padding-block: var(--space-inset);
+  padding-bottom: max(var(--space-inset),env(safe-area-inset-bottom));
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-section);
+}
+.modal-body > *, .modal-body > .muted { flex-shrink: 0; margin-block: 0; }
+.modal-body > form:not(.form-grid),.modal-body fieldset,
+.enrichment-section,.valuation-summary,.part-scanner {
+  display: grid;
+  gap: var(--space-section);
+  min-width: 0;
+}
+.modal-body fieldset > *, .enrichment-section > *,
+.valuation-summary > *, .part-scanner > * { margin-block: 0; }
+.form-grid { gap: var(--space-field); }
+.form-grid > .field { margin: 0; }
+.field > span { margin-bottom: var(--space-label); }
+.detail-grid {
+ gap: var(--space-field);
+ width:calc(100% - 32px);
+ max-width:440px;
+ margin-inline:auto;
+ align-self:center;
+ text-align:left;
+}
+@media (max-width:360px) { .detail-grid { width:100%; } }
+.detail-grid > div { gap: var(--space-label); }
+.detail-grid > div:nth-child(even) { position:relative;left:18px; }
+.estimate-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-field); }
+.estimate-grid > div,.info-box,.lookup-notice,.price-entry,.upload-zone,.scan-match {
+  padding: var(--space-field);
+}
+.estimate-grid > div,.valuation-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-label);
+}
+.estimate-grid > div > *, .valuation-copy > * { margin-block:0; }
+.valuation-copy .valuation-amount { margin-block:0; }
+.detail-photos,.reference-thumbnails { gap:var(--space-control); }
+.reference-photo { padding:var(--space-control); }
+.sources > summary { padding-block:var(--space-label); }
+.sources.found-offers .offer-row { padding-block:var(--space-control); }
+.internet-search-button { margin-block:0;padding-block:var(--space-control); }
+.add-options { padding-block:0; }
+.add-options > summary { padding-block:var(--space-field); }
+.add-options[open] > summary { margin-bottom:var(--space-field); }
+.add-options[open] { padding-bottom:var(--space-field); }
+.form-section-title { margin-block:var(--space-field); }
+.photo-toolbar { padding-block:var(--space-control); }
+.photo-viewer > .photo-toolbar { padding-block:var(--space-control); }
+.modal-body .user-list { margin:0; }
+.modal-body > form:not(.form-grid) > * { margin-block:0; }
+
+/* Dashboard cards and rows use the same symmetric insets as the dialogs. */
+.dashboard { padding-block:var(--space-section); }
+.page-heading,.search-panel { margin-bottom:var(--space-section); }
+.search-panel,.inventory-head,.categories,.activity,.stat {
+  padding-block:var(--space-inset);
+}
+.inventory-export { padding-bottom:var(--space-field); }
+.filters { padding-block:var(--space-control); }
+.inventory .vehicle-filters { padding-top:0; }
+.inventory .pagination { padding-block:var(--space-control); }
+.inventory th,.inventory td { padding-block:var(--space-control); }
+.stats-grid,.bottom-grid { gap:var(--space-field); }
+.finance-panel,.bottom-grid { margin-top:var(--space-section);margin-bottom:0; }
+.block-heading { margin-bottom:var(--space-field); }
+.category-row,.activity-row,.user-list > div { padding-block:var(--space-control); }
+.finance-panel > summary { padding:var(--space-inset);min-height:0; }
+.finance-panel > .finance-grid { margin:0;padding:0 var(--space-inset) var(--space-inset);gap:var(--space-field); }
+
+/* Authentication uses the same field rhythm without changing its layout. */
+.login-form form,.password-screen form { display:grid;gap:var(--space-field); }
+.login-form form > *, .password-screen form > * { margin-block:0; }
+.login-form form .primary { margin-top:0; }
+.password-screen .card { padding:var(--space-inset); }
+.login-note { padding-block:var(--space-field);margin-top:var(--space-section); }
+.category-chevron { flex-shrink:0;transition:transform .15s; }
+.category-chevron.open { transform:rotate(180deg); }
+.category-items { padding:var(--space-control) 0;border-bottom:1px solid var(--line); }
+.category-items>p { padding:12px 0;font-size:12px; }
+.category-items ul { list-style:none;margin:0;padding:0; }
+.category-item { display:flex;align-items:center;gap:10px;width:100%;padding:12px 6px;text-align:left;border-radius:8px; }
+.category-item:hover { background:var(--green-soft); }
+.category-item>img { width:42px;height:42px;object-fit:cover;border-radius:6px;flex-shrink:0; }
+.category-item>svg { flex-shrink:0; }
+.category-item>span:first-of-type { flex:1;min-width:0; }
+.category-item b { display:block;font-size:12px;font-weight:600; }
+.category-item small { display:block;font-size:11px;color:var(--muted);overflow-wrap:anywhere; }
+.category-item-price { font-size:12px;white-space:nowrap; }
+.category-pages { display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px; }
+
+.category-total { display:inline-flex;align-items:center;gap:8px;flex-shrink:0;color:var(--green); }
+.category-total b { font-size:14px;font-weight:600;font-variant-numeric:tabular-nums; }
+.inventory .average-price.green { color:#17785b; }
+.inventory .average-price.orange { color:#a95000; }
+.inventory .average-price.red { color:#bc3030; }
+.inventory .average-price small { color:var(--muted); }

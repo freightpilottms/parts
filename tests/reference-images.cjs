@@ -1,0 +1,18 @@
+const assert=require('node:assert/strict'),fs=require('fs'),ts=require('typescript');require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+const {parseProductPage}=require('../lib/product-page.ts');const {referenceMatchesItem,safeReferenceUrl}=require('../lib/reference-images.ts');
+const number='5NA945207J01S',url='https://example.com/product/'+number;
+const generic='<title>VW Tiguan tail light '+number+'</title><meta property="og:image" content="https://example.com/engine.jpg">';
+assert.deepEqual(parseProductPage(generic,url,number,true).images,[]);
+assert.deepEqual(parseProductPage(generic+'<img src="https://example.com/engine.jpg" alt="Our workshop">',url,number,true).images,[]);
+const tied=generic.replaceAll('engine.jpg','part.jpg')+'<img src="https://example.com/part.jpg" alt="'+number+' tail light">';assert.deepEqual(parseProductPage(tied,url,number,true).images,['https://example.com/part.jpg']);
+const schema=product=>'<script type="application/ld+json">'+JSON.stringify({'@type':'Product',mpn:number,name:'VW Tiguan left tail light',...product})+'</script>';
+assert.deepEqual(parseProductPage(schema({image:'https://example.com/page-header.jpg'}),url,number,true).images,[]);
+assert.deepEqual(parseProductPage(schema({image:{}}),url,number,true).images,[]);
+assert.equal(parseProductPage(schema({mpn:number+'A',image:'https://example.com/part.jpg'}),url,number,true),null);
+assert.equal(safeReferenceUrl('https://example.com/undefined'),'');
+const item={part_number:number,category:'Lijeva zadnja štopka',vehicle:'Volkswagen Tiguan II 2020'};
+const ref={number,url:'https://example.com/part.jpg',source:url,title:'VW Tiguan left tail light'};
+assert.ok(referenceMatchesItem(ref,item));
+for(const title of ['VW Tiguan engine','VW Tiguan right tail light','VW Tiguan headlight','VW Golf left tail light','VW Tiguan tail light module'])assert.equal(referenceMatchesItem({...ref,title},item),false);
+assert.equal(referenceMatchesItem({...ref,number:number+'A'},item),false);
+console.log('Reference image checks passed: generic headers, missing image values, exact suffix, component, side, vehicle and valid product images.');
