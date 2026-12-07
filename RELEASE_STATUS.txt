@@ -1,3 +1,4 @@
+2026-12-07: Pragovi odstupanja cijene: do 25% zeleno, preko 25% do 50% narandzasto, preko 50% crveno.
 2026-12-07: Release pripremljen sa svim posljednjim izmjenama. Produkcijski build i npm test uspjesni.
 2026-12-07: Preimenovana kolona Korisnik u Skadisti prema zahtjevu.
 2026-12-07: Boje prosjecne cijene prema apsolutnom odstupanju od prodajne: do 10% zeleno, do 50% narandzasto, preko 50% crveno.
