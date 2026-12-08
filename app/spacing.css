@@ -141,3 +141,12 @@
 .offer-price { flex-shrink:0; }
 .offer-site { display:flex;justify-content:flex-end;min-width:0;max-width:100%;overflow:hidden; }
 .valuation-copy p { min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+
+/* Add action matches the export controls below it. */
+.inventory-head { padding-inline:24px; }
+.inventory-head > .secondary { width:calc((540px - 48px - 20px) / 3);min-height:46px;padding:10px 17px;font-size:13px; }
+@media(max-width:760px) {
+ .inventory-head { grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;padding-inline:14px; }
+ .inventory-head > div { grid-column:span 2; }
+ .inventory-head > .secondary { width:100%;min-height:46px;padding:10px 6px;font-size:12px;gap:6px; }
+}
