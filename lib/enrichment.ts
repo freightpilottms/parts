@@ -1,3 +1,4 @@
+import {selectedListingOffers,itemOffers,usedOfferSummary} from './used-offer-summary';
 import {IMAGE_POLICY,referenceMatchesItem} from './reference-images';
 import {db} from './db';
 import {sameScanVehicle} from './scan-identity';
@@ -5,6 +6,10 @@ import {lookup} from './lookup';
 import {searchComparableMarket} from './comparable-market';
 import {rate} from './auth';
 import {randomUUID} from 'node:crypto';
+import {verifyListingOffers} from './verified-offers';
+import {offerLink} from './offer-links';
+
+export const needsMarketResearch=(item:any)=>!usedOfferSummary(itemOffers(item)).estimate;
 
 // A shared expiring lease prevents multiple tabs/servers from running background jobs together.
 export async function enrichNext(){
@@ -13,11 +18,12 @@ export async function enrichNext(){
  if(!lease.rows.length)return {status:'busy'};
  try{
   if(!process.env.GEMINI_API_KEY&&!process.env.OPENAI_API_KEY)return {status:'unconfigured'};
-  const candidate=(await db.query(`SELECT id,estimates,part_number FROM parts_app.items WHERE status='available'
+  const candidates=(await db.query(`SELECT id,estimates,part_number FROM parts_app.items WHERE status='available'
    AND COALESCE(estimates->>'_scan_fitment','')<>'pending'
    AND ((estimates->'_enrichment'->>'image_policy' IS DISTINCT FROM 'exact-product-v1' AND estimates->'_enrichment'->>'image_review_at' IS NULL AND COALESCE(estimates->'_enrichment'->>'status','') NOT IN ('pending','running')) OR estimates->'_enrichment'->>'updated_at' IS NULL OR (estimates->'_comparables'->>'updated_at' IS NULL AND COALESCE(estimates->'_enrichment'->>'status','') NOT IN ('pending','running')) OR
     (estimates->'_enrichment'->>'updated_at')::timestamptz<now() - CASE WHEN estimates->'_enrichment'->>'status' IN ('pending','running') THEN interval '2 minutes' ELSE interval '24 hours' END)
-   ORDER BY COALESCE((estimates->'_enrichment'->>'updated_at')::timestamptz,created_at),id LIMIT 1`)).rows[0];
+   ORDER BY COALESCE((estimates->'_enrichment'->>'updated_at')::timestamptz,created_at),id`)).rows;
+  const candidate=candidates.find((item:any)=>needsMarketResearch(item));
   if(!candidate)return {status:'idle'};
   const queued=await db.query("UPDATE parts_app.items SET estimates=jsonb_set(estimates,'{_enrichment}',COALESCE(estimates->'_enrichment','{}'::jsonb)||$2::jsonb) WHERE id=$1 AND estimates=$3::jsonb AND part_number=$4 RETURNING id",[candidate.id,JSON.stringify({status:'pending',updated_at:new Date().toISOString()}),JSON.stringify(candidate.estimates),candidate.part_number]);
   if(!queued.rows.length)return {status:'changed'};
@@ -37,7 +43,7 @@ export async function enrichItem(id:string,refresh=false){
  try{
   const item=claimed.rows[0];
   await rate('market-minute:'+item.created_by,20,60);
-  const internal=item.part_number.startsWith('INT-');
+  const internal=item.part_number.startsWith('INT-')||item.part_number.replace(/[^a-z0-9]/gi,'').length<6;
   const [exactResult,comparisonResult]=await Promise.allSettled([
    internal?Promise.resolve({name:item.name,vehicle:item.vehicle,estimates:{},sources:[]}):lookup(item.part_number,refresh,false,true),
    searchComparableMarket(item)
@@ -50,11 +56,15 @@ export async function enrichItem(id:string,refresh=false){
    if(!sameScanVehicle(item.vehicle,found.vehicle)||(found.category&&found.category!==item.category))throw Object.assign(Error('Market model differs from catalogue'),{reason:'identity'});
   }
   const previous=claimed.rows[0].estimates?._enrichment||{};
-  const referenceImages=found.image_policy===IMAGE_POLICY?(found.reference_images||[]).filter((ref:any)=>referenceMatchesItem(ref,item)):[];
+  const referenceImages=[...(found.image_policy===IMAGE_POLICY?found.reference_images||[]:[]),...(previous.image_policy===IMAGE_POLICY?previous.reference_images||[]:[])]
+   .filter((ref:any,index:number,all:any[])=>referenceMatchesItem(ref,item)&&all.findIndex(r=>r.url===ref.url)===index).slice(0,3);
   const images=referenceImages.map((ref:any)=>ref.url).slice(0,3);
-  const referenceOffers=found.reference_offers?.length?found.reference_offers:refresh?[]:previous.offers||[];
-  const hasPrices=Object.keys(found.estimates||{}).length>0||referenceOffers.length>0||comparable.offers.length>0;
-  const estimates={...found.estimates,_comparables:comparable,_enrichment:{engine:'market-rows-1',image_policy:IMAGE_POLICY,reference_images:referenceImages,status:images.length&&hasPrices?'complete':'partial',missing_images:!images.length,missing_prices:!hasPrices,updated_at:new Date().toISOString(),images,offers:referenceOffers}};
+  const priorComparison=internal?await verifyListingOffers(previous.offers||[],item.part_number,[],item):null;
+  const rejected=new Set([...(found.unverified_offers||[]),...(comparable.unverified_offers||[])].filter((o:any)=>['not_found','mismatch'].includes(o.link_status)).map((o:any)=>offerLink(o).url));
+  const freshOffers=[...(found.reference_offers||[]),...(comparable.offers||[]),...(priorComparison?.verified||[])];
+  const referenceOffers=[...freshOffers,...(previous.offers||[]).filter((o:any)=>(!internal||o.comparison)&&!rejected.has(offerLink(o).url))].filter((o:any,i:number,all:any[])=>all.findIndex(x=>offerLink(x).url===offerLink(o).url)===i);
+  const hasPrices=selectedListingOffers([...(item.estimates?._manual_market_offers||[]),...referenceOffers]).length>0;
+  const estimates={...found.estimates,_comparables:comparable,_enrichment:{engine:'market-rows-1',image_policy:IMAGE_POLICY,reference_images:referenceImages,status:images.length&&hasPrices?'complete':'partial',missing_images:!images.length,missing_prices:!hasPrices,updated_at:new Date().toISOString(),images,offers:referenceOffers,unverified_offers:found.unverified_offers||[],price_policy:'checked-links-v3'}};
   // Never overwrite user-entered identity, ownership, sale price, status or photos.
   await db.query("UPDATE parts_app.items SET estimates=(estimates - 'EU_new' - 'EU_used' - 'BIH_new' - 'BIH_used') || $2::jsonb,sources=$3::jsonb WHERE id=$1 AND estimates=$4::jsonb",[id,JSON.stringify(estimates),JSON.stringify(found.sources||[]),JSON.stringify(claimed.rows[0].estimates)]);
  }catch(error:any){

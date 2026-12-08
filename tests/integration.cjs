@@ -9,7 +9,7 @@ process.env.PARTS_LOCAL_PREVIEW='1';process.env.PARTS_PREVIEW_PATH='memory://';p
 let lookupMode;
 const callbacks=[];let enrichmentCalls=0;let failEnrichment=false;let emptyEnrichment=false;let lastRefresh;
 const context=new AsyncLocalStorage();const original=Module._load;
-Module._load=function(id,parent,main){if(id==='./comparable-market'&&parent.filename.endsWith('enrichment.ts'))return {searchComparableMarket:async()=>null};if(id==='@/lib/lookup'){const real=original.call(this,path.join(process.cwd(),'lib/lookup.ts'),parent,main);return {...real,lookup:async(number,refresh,identityOnly,...rest)=>{lookupMode={refresh,identityOnly};if(number==='MODETEST')return {name:'Test dio',vehicle:'Audi',estimates:{},sources:[]};return real.lookup(number,refresh,identityOnly,...rest);}};}if(id==='next/server')return {...original.call(this,id,parent,main),after:fn=>callbacks.push(fn)};if(id==='./lookup'&&parent.filename.endsWith('enrichment.ts'))return {lookup:async(number,refresh)=>{lastRefresh=refresh;enrichmentCalls++;if(failEnrichment)throw Error('Timeout');if(emptyEnrichment)return {name:'AI name',vehicle:'AI vehicle',estimates:{},sources:[]};return {name:'AI name',vehicle:'AI vehicle',photo:'https://example.com/exact.jpg',image_policy:'exact-product-v1',reference_images:[{url:'https://example.com/exact.jpg',source:'https://example.com/product',number,title:'Audi A6 front bumper'}],estimates:{EU_used:{value:100,count:1,basis:'verified_original_oem'}},sources:[]};}};if(id==='next/headers')return {cookies:async()=>context.getStore()};if(id.startsWith('@/'))id=path.join(process.cwd(),id.slice(2));return original.call(this,id,parent,main);};
+Module._load=function(id,parent,main){if(id==='./comparable-market'&&parent.filename.endsWith('enrichment.ts'))return {searchComparableMarket:async()=>null};if(id==='@/lib/lookup'){const real=original.call(this,path.join(process.cwd(),'lib/lookup.ts'),parent,main);return {...real,lookup:async(number,refresh,identityOnly,...rest)=>{lookupMode={refresh,identityOnly};if(number==='MODETEST')return {name:'Test dio',vehicle:'Audi',estimates:{},sources:[]};return real.lookup(number,refresh,identityOnly,...rest);}};}if(id==='next/server')return {...original.call(this,id,parent,main),after:fn=>callbacks.push(fn)};if(id==='./lookup'&&parent.filename.endsWith('enrichment.ts'))return {lookup:async(number,refresh)=>{lastRefresh=refresh;enrichmentCalls++;if(failEnrichment)throw Error('Timeout');if(emptyEnrichment)return {name:'AI name',vehicle:'AI vehicle',estimates:{},sources:[]};return {name:'AI name',vehicle:'AI vehicle',photo:'https://example.com/exact.jpg',image_policy:'exact-product-v1',reference_images:[{url:'https://example.com/exact.jpg',source:'https://example.com/product',number,title:'Audi A6 front bumper'}],reference_offers:[{url:'https://example.com/product',price:100,currency:'EUR',condition:'used',market:'EU',price_verified:true,link_status:'matched'}],estimates:{EU_used:{value:100,count:1,basis:'verified_original_oem'}},sources:[]};}};if(id==='next/headers')return {cookies:async()=>context.getStore()};if(id.startsWith('@/'))id=path.join(process.cwd(),id.slice(2));return original.call(this,id,parent,main);};
 require.extensions['.ts']=(m,file)=>{const code=fs.readFileSync(file,'utf8');m._compile(ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);};
 const {NextRequest}=require('next/server');const {GET,POST}=require('../app/api/[...path]/route.ts');
 const {pool}=require('../lib/storage.mjs');
@@ -93,11 +93,14 @@ try{
  const first=await call('items?sort=price_asc');const second=await call('items?page=2&sort=price_asc');check(first.body.items.length===30&&second.body.items.length===1&&Number(first.body.items[0].price)===0,'30-item pagination and sorting');
  const next=await call('items?q=Test&sort=price_asc&after_id='+first.body.items[29].id);
  check(next.body.page===2&&next.body.nextId===second.body.items[0].id,'next detail crosses page boundary in filtered price order');
+ const previous=await call('items?q=Test&sort=price_asc&before_id='+second.body.items[0].id);
+ check(previous.body.page===1&&previous.body.previousId===first.body.items[29].id,'previous detail crosses page boundary in filtered price order');
+ check((await call('items?q=Test&sort=price_asc&before_id='+first.body.items[0].id)).body.previousId===null,'first detail has no predecessor');
  check((await call('items?sort=price_asc&after_id='+second.body.items[0].id)).body.nextId===null,'last detail has no successor');
  check((await call('items?q='+encodeURIComponent("'; DROP TABLE parts_app.items;--"))).status===200,'SQL injection treated as search data');
  const csv=await call('items/export?format=csv&sort=price_asc');
  const csvText=Buffer.from(csv.body).toString('utf8');check(csv.status===200&&csvText.split('\r\n').length===32,'export contains all 31 filtered items beyond pagination');
- const xlsx=await call('items/export?format=xlsx&status=sold');const zip=require('fflate').unzipSync(new Uint8Array(xlsx.body));const sheet=Buffer.from(zip['xl/worksheets/sheet1.xml']).toString('utf8');check(sheet.includes('4G0 807-065')&&!sheet.includes('TEST0')&&sheet.includes('<v>0</v>'),'xlsx honors sold filter and preserves zero sale');
+ const xlsx=await call('items/export?format=xlsx&status=sold');const zip=require('fflate').unzipSync(new Uint8Array(xlsx.body));const sheet=Buffer.from(zip['xl/worksheets/sheet1.xml']).toString('utf8');check(sheet.includes('4G0807-065')&&!sheet.includes('TEST0')&&sheet.includes('<v>0</v>'),'xlsx honors sold filter and preserves zero sale');
  const print=await call('items/export?format=print');
  const pdf=Buffer.from(print.body);
  check(print.status===200 && print.res.headers.get('content-type')==='application/pdf' && /\.pdf"/.test(print.res.headers.get('content-disposition')) && pdf.subarray(0,8).toString()==='%PDF-1.4','signed-in print downloads a PDF');
@@ -264,12 +267,12 @@ try{
  await stock('FIN789',0,{EU_used:estimate(195.58)});
  const unknown=await stock('FIN999',75,{BIH_new:estimate(900),BIH_used:{value:500,count:1}});
  const finance=(await call('stats')).body;
- check(Math.abs(finance.inventory-financeBefore.inventory-1570.58)<0.001,'stock value prefers local verified used prices then median positive sales then EU used in KM');
+ check(Math.abs(finance.inventory-financeBefore.inventory-1580)<0.001,'stock value prefers local verified used prices then median positive sales then EU used in KM');
  check(finance.valued_count-financeBefore.valued_count===6&&finance.missing-financeBefore.missing===0,'coverage includes verified references and the asking-price fallback');
  check(finance.asking_total-financeBefore.asking_total===725&&finance.revenue-financeBefore.revenue===800,'asking total covers available units and actual sales stay in revenue');
  await call('items/'+unknown+'/price',{price:90,expected_price:75});
  const repriced=(await call('stats')).body;
- check(repriced.asking_total-finance.asking_total===15&&Math.abs(repriced.inventory-finance.inventory-15)<0.001,'repricing updates the fallback estimate when only the asking price is known');
+ check(repriced.asking_total-finance.asking_total===15&&Math.abs(repriced.inventory-finance.inventory-10)<0.001,'repricing updates the fallback estimate when only the asking price is known');
  for(const [n,vehicle] of ['VW Golf VII / Passat B8','Volkswagen Golf VIII','Audi A6 / A7 C7 Avant','Vozilo nije utvrđeno'].entries()){
   assert.equal((await call('items',{...item,name:'Filter uzorak',part_number:'FLT'+n,vehicle})).status,201);
  }
@@ -413,13 +416,17 @@ try{
  check(cachedKnown.some(k=>k.part_number.replace(/[^a-z0-9]/gi,'').toUpperCase()==='SCAN123'),'confirmed catalogue cache supplies known identity');
  const fastKnown=await call('items',{...item,scan_entry:true,identity_confirmed:true,enrich_after_save:true,part_number:'FAST123',vehicle:'Audi A6 C7'});
  check(fastKnown.status===201&&fastKnown.body.estimates._scan_fitment==='manual'&&fastKnown.body.estimates._enrichment.status==='pending','confirmed known identity saves before deferred prices and images');
- const {enrichNext}=require('../lib/enrichment.ts');
+ const {enrichNext,needsMarketResearch}=require('../lib/enrichment.ts');
+ check(!needsMarketResearch({estimates:{_enrichment:{updated_at:'2020-01-01',offers:[{url:'https://example.com/kept',price:150,currency:'BAM',condition:'used',market:'BIH',price_verified:true,link_status:'matched'}]}}}),'finished valuation stays stable even when old');
+ check(needsMarketResearch({estimates:{_enrichment:{offers:[]}}}),'missing market sample remains eligible for background research');
  const backgroundKey=process.env.GEMINI_API_KEY;
  process.env.GEMINI_API_KEY='fixture';
  try{
   await pool.query("INSERT INTO parts_app.lookup_cache(normalized,data,expires) VALUES('parts:background-enrichment-lease','{}',now()+interval '2 minutes') ON CONFLICT(normalized) DO UPDATE SET expires=excluded.expires");
   check((await enrichNext()).status==='busy','background worker respects shared lease across tabs');
   await pool.query("UPDATE parts_app.lookup_cache SET expires=now()-interval '1 minute' WHERE normalized='parts:background-enrichment-lease'");
+  // Select the full-OEM fixture, rather than an older short internal label.
+  await pool.query("UPDATE parts_app.items SET estimates=jsonb_set(estimates,'{_enrichment,updated_at}',to_jsonb((now()-interval '10 years')::text)) WHERE id=$1",[fastKnown.body.id]);
   const beforeJobs=enrichmentCalls;
   const job=await enrichNext();
   check(job.status==='processed'&&enrichmentCalls===beforeJobs+1,'expired lease recovered and only one item researched per tick');
@@ -430,3 +437,4 @@ try{
  console.log(`${checks} integration checks passed.`);
 }finally{await pool.end();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
+

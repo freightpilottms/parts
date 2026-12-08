@@ -13,19 +13,19 @@ import {z} from 'zod';
 import sharp from 'sharp';
 import {db,transaction} from '@/lib/db';
 import {user,session,verify,hash,digest,rate} from '@/lib/auth';
-import {categories,normalize,formatPartNumber,accountRole,canChangePrice} from '@/lib/shared';
+import {inventoryCategories,categories,normalize,formatPartNumber,accountRole,canChangePrice} from '@/lib/shared';
 import {enrichItem,enrichNext} from '@/lib/enrichment';
 import {lookup} from '@/lib/lookup';
 import {inventoryCsv,inventoryXlsx,inventoryPrint} from '@/lib/inventory-export';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
-export const maxDuration=60;
+export const maxDuration=120;
 const amount=z.coerce.number().finite().min(0).max(99999999);
 const uuid=z.string().uuid();
 const safeLink=z.url().refine(v=>v.startsWith('https://'));
 const offerSchema=z.object({market:z.enum(['EU','BIH']),condition:z.enum(['new','used']),price:amount,currency:z.enum(['EUR','BAM']),url:safeLink});
 const valuationFields=`id,normalized,status,name,category,vehicle,price,sold_price,
- estimates->'BIH_used' AS local_market,estimates->'EU_used' AS eu_market,estimates->'_enrichment'->'offers' AS market_offers,sources,estimates->'_enrichment'->>'updated_at' AS market_date,estimates->'_enrichment'->>'status' AS market_status,
+ estimates->'BIH_used' AS local_market,estimates->'EU_used' AS eu_market,(COALESCE(estimates->'_manual_market_offers','[]'::jsonb)||COALESCE(estimates->'_enrichment'->'offers','[]'::jsonb)||COALESCE(estimates->'_comparables'->'offers','[]'::jsonb)) AS market_offers,sources,estimates->'_enrichment'->>'updated_at' AS market_date,estimates->'_enrichment'->>'status' AS market_status,
  jsonb_build_object('_scan_fitment',estimates->>'_scan_fitment') AS estimates,
  COALESCE(estimates->>'_scan_fitment','')<>'pending' AS eligible,
  coalesce(sold_at,created_at)>now()-interval '1 year' AS recent,
@@ -33,7 +33,7 @@ const valuationFields=`id,normalized,status,name,category,vehicle,price,sold_pri
  CASE WHEN estimates->'BIH_new'->>'basis'='verified_original_oem' AND jsonb_typeof(estimates->'BIH_new'->'value')='number' THEN (estimates->'BIH_new'->>'value')::numeric END AS new_bih,
  CASE WHEN estimates->'BIH_used'->>'basis'='verified_original_oem' AND jsonb_typeof(estimates->'BIH_used'->'value')='number' THEN (estimates->'BIH_used'->>'value')::numeric END AS bih,
  CASE WHEN estimates->'EU_used'->>'basis'='verified_original_oem' AND jsonb_typeof(estimates->'EU_used'->'value')='number' THEN (estimates->'EU_used'->>'value')::numeric END AS eu`;
-const partSchema=z.object({identity_confirmed:z.boolean().default(false),visual_vehicle:z.string().trim().max(80).optional(),scan_entry:z.boolean().default(false),markings:z.array(z.string().trim().min(1).max(60)).max(15).default([]),enrich_after_save:z.boolean().default(false),part_number:z.string().trim().min(3).max(60).refine(v=>normalize(v).length>=3).transform(formatPartNumber),name:z.string().trim().min(2).max(180),vehicle:z.string().trim().min(2).max(250),category:z.enum(categories),color:z.string().trim().max(60),owner_id:uuid,price:amount,estimates:z.partialRecord(z.enum(['EU_new','EU_used','BIH_new','BIH_used']),z.object({value:amount,count:z.number().int().min(0).max(1000),offers:z.array(offerSchema).max(100).optional(),basis:z.literal('verified_original_oem').optional(),confidence:z.enum(['single_offer','sample_average']).optional(),warning:z.string().max(200).optional()}).optional()).default({}),sources:z.array(z.object({title:z.string().max(200),url:safeLink})).max(12).default([])});
+const partSchema=z.object({identity_confirmed:z.boolean().default(false),visual_vehicle:z.string().trim().max(80).optional(),scan_entry:z.boolean().default(false),markings:z.array(z.string().trim().min(1).max(60)).max(15).default([]),enrich_after_save:z.boolean().default(false),part_number:z.string().trim().min(3).max(60).refine(v=>normalize(v).length>=3).transform(formatPartNumber),name:z.string().trim().min(2).max(180),vehicle:z.string().trim().min(2).max(250),category:z.enum(inventoryCategories),color:z.string().trim().max(60),owner_id:uuid,price:amount,estimates:z.partialRecord(z.enum(['EU_new','EU_used','BIH_new','BIH_used']),z.object({value:amount,count:z.number().int().min(0).max(1000),offers:z.array(offerSchema).max(100).optional(),basis:z.literal('verified_original_oem').optional(),confidence:z.enum(['single_offer','sample_average']).optional(),warning:z.string().max(200).optional()}).optional()).default({}),sources:z.array(z.object({title:z.string().max(200),url:safeLink})).max(12).default([])});
 function makeThumbnail(bytes:Buffer){
  return sharp(bytes).resize(240,240,{fit:'inside',withoutEnlargement:true})
   .flatten({background:'#ffffff'}).jpeg({quality:75}).toBuffer();
@@ -135,7 +135,8 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
  const requestedSort=req.nextUrl.searchParams.get('sort')||'newest';
  const order=(Object.hasOwn(sort,requestedSort)?sort[requestedSort]:sort.newest)+',i.id';
  const afterId=req.nextUrl.searchParams.get('after_id');
- let nextId:string|null=null;
+ const beforeId=req.nextUrl.searchParams.get('before_id');
+ let nextId:string|null=null,previousId:string|null=null;
  if(afterId&&!exporting){
   const position=await db.query(`SELECT next_id,position FROM (
    SELECT i.id,lead(i.id) OVER w AS next_id,row_number() OVER w AS position
@@ -144,6 +145,15 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
   nextId=position.rows[0]?.next_id??null;
   if(!nextId)return json({nextId:null});
   page=Math.floor(Number(position.rows[0].position)/pageSize)+1;
+ }
+ if(beforeId&&!exporting){
+  const position=await db.query(`SELECT previous_id,position FROM (
+   SELECT i.id,lag(i.id) OVER w AS previous_id,row_number() OVER w AS position
+   FROM parts_app.items i ${where} WINDOW w AS (ORDER BY ${order})
+  ) ranked WHERE id=$8`,[...vals,uuid.parse(beforeId)]);
+  previousId=position.rows[0]?.previous_id??null;
+  if(!previousId)return json({previousId:null});
+  page=Math.floor((Number(position.rows[0].position)-2)/pageSize)+1;
  }
  const count=await db.query(`SELECT count(*) FROM parts_app.items i ${where}`,vals);
  if(!exporting)page=Math.min(page,Math.max(1,Math.ceil(Number(count.rows[0].count)/pageSize)));
@@ -157,7 +167,7 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
  }
  const samples=rows.rows.length?(await db.query(`SELECT ${valuationFields} FROM parts_app.items WHERE category=ANY($1::text[])`,[[...new Set(rows.rows.map((r:any)=>r.category))]])).rows:[];
  for(const item of rows.rows)item.sales_average=comparisons(samples,item).salesAverage;
- return json({items:rows.rows,total:Number(count.rows[0].count),page,pageSize,nextId,vehicleOptions:catalog.options});
+ return json({items:rows.rows,total:Number(count.rows[0].count),page,pageSize,nextId,previousId,vehicleOptions:catalog.options});
  }
  if(route==='items'&&method==='POST'){
  const input=partSchema.parse(await body(req));
@@ -333,8 +343,9 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
   totals.available++;totals.asking_total+=Number(row.price);
   const peers=[...(byNumber.get(row.normalized)||[]),...(byDescription.get(description(row))||[]).filter(r=>r.normalized!==row.normalized)];
   const comparison=comparisons(peers,row);
-  const estimated=usedValue(row,comparison.reference,Number(row.bih)||comparison.bih,Number(row.eu)||comparison.eu);
-  if(estimated){totals.inventory+=Math.round(estimated.value*100);totals.valued_count++;}else totals.missing++;
+  const estimated=comparison.salesAverage||usedValue(row,comparison.reference,Number(row.bih)||comparison.bih,Number(row.eu)||comparison.eu);
+  const displayed=estimated?(['exact','similar','bih_offers'].includes(comparison.salesAverage?.basis||'')?estimated.value:Math.round(estimated.value/10)*10):0;
+  if(estimated){totals.inventory+=Math.round(displayed*100);totals.valued_count++;}else totals.missing++;
  }
  totals.inventory/=100;
  const cats=await db.query("SELECT category,count(*) FROM parts_app.items WHERE status='available' GROUP BY category ORDER BY category");const costs=(await db.query('SELECT goods,transport FROM parts_app.costs WHERE id=1')).rows[0];return json({...totals,categories:cats.rows,costs,profit:totals.revenue-Number(costs.goods)-Number(costs.transport)});
@@ -342,8 +353,9 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
  if(route==='costs'&&method==='POST'){
  const input=z.object({goods:amount,transport:amount}).parse(await body(req));await transaction(async c=>{await c.query('UPDATE parts_app.costs SET goods=$1,transport=$2 WHERE id=1',[input.goods,input.transport]);await c.query("INSERT INTO parts_app.activity(user_id,action,details) VALUES($1,'costs',$2)",[me.id,JSON.stringify(input)]);});return json({ok:true});
  }
- if(route==='activity'&&method==='GET')return json((await db.query(`SELECT a.*,u.username,i.name,i.part_number FROM parts_app.activity a JOIN parts_app.users u ON u.id=a.user_id LEFT JOIN parts_app.items i ON i.id=a.item_id WHERE u.active AND lower(u.username)<>'administrator' AND NOT EXISTS (SELECT 1 FROM parts_app.users retired WHERE NOT retired.active AND lower(retired.username)=lower(a.details->>'username')) ORDER BY a.created_at DESC LIMIT 50`)).rows);
+ if(route==='activity'&&method==='GET')return json((await db.query(`SELECT a.*,u.username,i.name,i.part_number,i.vehicle FROM parts_app.activity a JOIN parts_app.users u ON u.id=a.user_id LEFT JOIN parts_app.items i ON i.id=a.item_id WHERE u.active AND lower(u.username)<>'administrator' AND NOT EXISTS (SELECT 1 FROM parts_app.users retired WHERE NOT retired.active AND lower(retired.username)=lower(a.details->>'username')) ORDER BY a.created_at DESC LIMIT 50`)).rows);
  fail('Nije pronađeno.',404);
  }catch(e:any){if(e instanceof z.ZodError)return json({error:'Provjerite unesene podatke. Obavezna polja, cijene i format moraju biti ispravni.'},400);if(e.code==='23505')return json({error:'Korisničko ime već postoji.'},409);if(e.code==='23503')return json({error:'Odabrani korisnik ili artikal ne postoji.'},400);if(e.status)return json({error:e.message},e.status);console.error('Parts API error:',e.code||e.name);return json({error:'Veza s bazom ili servisom trenutno nije dostupna. Pokušajte ponovo.'},503);}
 }
 export {handle as GET,handle as POST};
+

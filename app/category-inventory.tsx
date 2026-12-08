@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {ChevronDown,ChevronRight,ImageIcon} from 'lucide-react';
-import {categories,money} from '@/lib/shared';
+import {inventoryCategories as categories,money} from '@/lib/shared';
 import {categoryLabel} from '@/lib/market-display';
 type Row=Record<string,any>;
 export default function CategoryInventory({stats,load,onOpen}:{stats:Row|null,load:(path:string)=>Promise<any>,onOpen:(item:Row,category:string)=>void}){

@@ -1,3 +1,4 @@
+import {itemOffers,usedOfferSummary,newOfferReference} from './used-offer-summary';
 import {vehiclePairs} from './vehicle-filters';
 import {marketAmount} from './market-display';
 import {offerLink} from './offer-links';
@@ -22,6 +23,8 @@ export function usedValue(item:Item,reference:Comparison|null,bih:number,eu:numb
   const value=usedValue({...item,estimates:{}},null,0,0);
   return value?{...value,reason:'Okvirna procjena; OEM i vozilo nisu kataloški potvrđeni. '+value.reason}:null;
  }
+ const market=usedOfferSummary(item.market_offers||itemOffers(item));
+ if(market.estimate)return market.estimate;
  // Prefer observed local OEM prices and completed sales of this exact part.
  if(positive(bih))return {value:bih,reason:'Potvrđena BiH ponuda polovnog originala istog OEM broja.'};
  if(reference?.type==='sale')return {value:reference.median,reason:'Medijan ostvarenih prodaja istog OEM broja ('+reference.count+').'};
@@ -34,7 +37,8 @@ export function usedValue(item:Item,reference:Comparison|null,bih:number,eu:numb
  if(!sources.length)return null;
  // A mistyped asking price should not overwhelm a known technology range.
  const total=sources.reduce((sum,s)=>sum+s.weight*(band&&s.label.startsWith('prodajna cijena')?Math.max(band.low,Math.min(band.high,s.value)):s.value),0);
- return {value:Math.round(total/sources.reduce((sum,s)=>sum+s.weight,0)*100)/100,reason:sources.map(s=>s.label).join(' · ')+(band&&ask&&(ask<band.low||ask>band.high)?' · prodajna cijena u računu ograničena na raspon fara.':'.')};
+ const newReference=newOfferReference(item.market_offers||itemOffers(item),'BIH');
+ return {value:Math.min(newReference?.value||Infinity,Math.round(total/sources.reduce((sum,s)=>sum+s.weight,0)*100)/100),reason:sources.map(s=>s.label).join(' · ')+(band&&ask&&(ask<band.low||ask>band.high)?' · prodajna cijena u računu ograničena na raspon fara.':'.')};
 }
 export function median(values:number[]){
  const sorted=values.filter(v=>v>0).sort((a,b)=>a-b),n=sorted.length;
@@ -50,6 +54,7 @@ export function comparisons(rows:Item[],item:Item){
  const sample=item.estimates?._scan_fitment==='pending'?[]:sales.length?sales:similar.length>=3?similar:[];
  const clean=trimOutliers(sample);
  let salesAverage:{value:number,count:number,basis:string,reason:string,low?:number,high?:number}|null=clean.length?{value:Math.round(clean.reduce((a,b)=>a+b,0)/clean.length*100)/100,count:clean.length,basis:sales.length?'exact':'similar',reason:(sales.length?'Ostvarene prodaje istog OEM broja':'Ostvarene prodaje usporedivog dijela i vozila')+' u posljednjih 12 mjeseci; KM.',low:Math.min(...clean),high:Math.max(...clean)}:null;
+ if(!salesAverage&&item.estimates?._scan_fitment!=='pending')salesAverage=marketFallback(item);
  const localMarket=(row:Item)=>row.local_market||row.estimates?.BIH_used;
  const localDate=(row:Item)=>row.market_date||row.estimates?._enrichment?.updated_at;
  const localValid=(row:Item)=>(row.market_status||row.estimates?._enrichment?.status)!=='failed'&&localMarket(row)?.basis==='verified_original_oem'&&positive(localMarket(row)?.value)&&localMarket(row)?.count>0&&Date.now()-Date.parse(localDate(row)||'')<90*86400000;
@@ -64,11 +69,19 @@ export function comparisons(rows:Item[],item:Item){
 
 export function marketFallback(item:Item,exact:Item[]=[]){
  const fresh=(date:unknown)=>{const age=Date.now()-Date.parse(String(date||''));return age>=-86400000&&age<90*86400000;};
+ const current={...item,estimates:{...item.estimates,_enrichment:fresh(item.market_date||item.estimates?._enrichment?.updated_at)?item.estimates?._enrichment:undefined,_comparables:fresh(item.estimates?._comparables?.updated_at)?item.estimates?._comparables:undefined}};
+ const savedOffers=item.market_offers||itemOffers(item);
+ const persisted=savedOffers.some((o:any)=>o.link_status||o.price_basis||o.price_verified!==undefined);
+ const ownOffers=persisted?savedOffers:item.market_offers?(fresh(item.market_date)?item.market_offers:[]):itemOffers(current);
+ const summary=usedOfferSummary(ownOffers);
+ if(summary.estimate){const local=ownOffers.filter((o:any)=>o.market==='BIH'&&o.condition==='used'&&(o.price_eligible!==false||o.user_price_reference===true));return {value:summary.estimate.value,count:summary.bih!.count,basis:newOfferReference(ownOffers,'BIH')?'bih_new_reference':local.length?(local.every((o:any)=>o.comparison)?'bih_similar':'bih_reference'):'eu_reference',reason:summary.estimate.reason};}
+ // Do not revive offers excluded by the visible-list policy.
+ if(ownOffers.some((o:any)=>o.link_status||o.price_basis||o.price_verified!==undefined))return null;
  const rows=[item,...exact].filter(row=>(row.market_status||row.estimates?._enrichment?.status)!=='failed'&&fresh(row.market_date||row.estimates?._enrichment?.updated_at));
- const offers=rows.flatMap(row=>(row.market_offers||row.estimates?._enrichment?.offers||[]).map((o:any)=>({...o,url:offerLink(o,row.sources||[]).url})))
-  .filter((o:any,i:number,all:any[])=>o.condition==='used'&&['BIH','EU'].includes(o.market)&&o.url&&['original','unconfirmed'].includes(o.originality|| (o.verified_original_oem?'original':''))&&all.findIndex(x=>x.url===o.url)===i);
+ const offers=rows.flatMap(row=>[...(row.market_offers||row.estimates?._enrichment?.offers||[]),...(fresh(row.estimates?._comparables?.updated_at)?row.estimates._comparables.offers||[]:[])].map((o:any)=>({...o,url:offerLink(o,row.sources||[]).url})))
+  .filter((o:any,i:number,all:any[])=>o.price_basis!=='excluded'&&!['not_found','mismatch'].includes(o.link_status)&&o.price_eligible!==false&&o.condition==='used'&&['BIH','EU'].includes(o.market)&&o.url&&['original','unconfirmed'].includes(o.originality|| (o.verified_original_oem?'original':''))&&all.findIndex(x=>x.url===o.url)===i);
  const local=offers.filter(o=>o.market==='BIH');
- const comparable=fresh(item.estimates?._comparables?.updated_at)?(item.estimates?._comparables?.offers||[]).filter((o:any)=>o.verification==='grounded_comparable'&&o.currency==='BAM'&&o.price>0):[];
+ const comparable=fresh(item.estimates?._comparables?.updated_at)?(item.estimates?._comparables?.offers||[]).filter((o:any)=>o.price_eligible!==false&&o.condition==='used'&&(o.verification==='grounded_comparable'||(o.verification==='product_page'&&o.price_verified===true))&&o.currency==='BAM'&&o.price>0):[];
  const european=offers.filter(o=>o.market==='EU');
  const selected=local.length?local:comparable.length>0?comparable:european;
  let values=selected.map((o:any)=>marketAmount(Number(o.price),o.currency,'BIH',o.eur_rate)).filter((v:any):v is number=>Number.isFinite(v)&&v>0);

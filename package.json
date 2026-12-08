@@ -9,7 +9,7 @@
     "db:setup": "node --env-file=.env.local scripts/setup.mjs",
     "check": "tsc --noEmit",
     "dev:preview": "node --env-file=.env.local scripts/preview.mjs",
-    "test": "node tests/database-config.mjs && node tests/integration.cjs && node tests/lookup.cjs && node tests/pricing.cjs && node tests/enrichment-evidence.cjs && node tests/market-display.cjs && node tests/comparable-market.cjs && node tests/used-offer-summary.cjs && node tests/reference-images.cjs",
+    "test": "node tests/database-config.mjs && node tests/integration.cjs && node tests/lookup.cjs && node tests/pricing.cjs && node tests/enrichment-evidence.cjs && node tests/market-display.cjs && node tests/comparable-market.cjs && node tests/used-offer-summary.cjs && node tests/reference-images.cjs && node tests/verified-offers.cjs && node tests/photo-market-review.cjs && node tests/hybrid-pricing.cjs && node tests/listing-links.cjs && node tests/expanded-market.cjs",
     "predev": "node scripts/prepare-local-dev-cache.cjs",
     "prebuild": "node scripts/prepare-local-dev-cache.cjs",
     "predev:preview": "node scripts/prepare-local-dev-cache.cjs"

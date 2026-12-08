@@ -44,7 +44,7 @@
 }
 @media (max-width:360px) { .detail-grid { width:100%; } }
 .detail-grid > div { gap: var(--space-label); }
-.detail-grid > div:nth-child(even) { position:relative;left:18px; }
+.detail-grid > div:nth-child(even) { position:relative;left:24px; }
 .estimate-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-field); }
 .estimate-grid > div,.info-box,.lookup-notice,.price-entry,.upload-zone,.scan-match {
   padding: var(--space-field);
@@ -116,3 +116,28 @@
 .inventory .average-price.orange { color:#a95000; }
 .inventory .average-price.red { color:#bc3030; }
 .inventory .average-price small { color:var(--muted); }
+.table-search .clear-search {
+ display:inline-flex;align-items:center;justify-content:center;
+ flex:0 0 32px;width:32px;height:32px;padding:0;margin-left:auto;
+ border-radius:6px;color:var(--muted);
+}
+.table-search .clear-search:hover { color:var(--ink);background:var(--green-soft); }
+.table-search input { min-width:0;flex:1; }
+.modal-head-actions { gap:2px; }
+.modal-head-actions .icon-button {
+ width:32px;height:32px;min-width:32px;min-height:32px;
+ padding:5px;flex:0 0 32px;
+}
+.modal-head-actions .icon-button svg { width:20px;height:20px; }
+.modal-head-actions .icon-button svg.lucide-x { width:24px;height:24px;flex-shrink:0; }
+
+/* Keep each offer on one line; retain the price while long labels truncate. */
+.sources.found-offers .offer-row {
+ display:grid;grid-template-columns:minmax(0,max-content) minmax(24px,1fr);
+ align-items:center;gap:8px;min-width:0;white-space:nowrap;
+}
+.offer-description { display:flex;align-items:center;min-width:0;overflow:hidden; }
+.offer-label,.offer-site-name { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.offer-price { flex-shrink:0; }
+.offer-site { display:flex;justify-content:flex-end;min-width:0;max-width:100%;overflow:hidden; }
+.valuation-copy p { min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }

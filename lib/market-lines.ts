@@ -36,7 +36,7 @@ export function parseMarketLines(text:string,candidate:any,number:string,sources
    if(/damaged|broken|refurb|repair|aftermarket|replica|zamjensk|kopij/i.test(proof+' '+p[8]))continue;
    const originality=listingOriginality(proof,p[8]);if(originality==='aftermarket')continue;
    const statedCondition=conditionFrom(proof+' '+p[8]);if(statedCondition&&statedCondition!==condition)continue;
-   offers.push({market,condition,price,currency,originality,url:source.url,source_index:source.index,grounded_row:true,evidence_quote:line,originality_quote:proof,condition_quote:condition,price_quote:amount+' '+currency});
+   offers.push({market,condition,price,currency,originality,url:url(link),source_index:source.index,grounded_row:true,evidence_quote:line,originality_quote:proof,condition_quote:condition,price_quote:amount+' '+currency});
   }
   if(p[0]==='IMAGE'&&p.length>=5){const source=sourceFor(line,p[3]),image=url(p[2]);if(source&&image&&(p[4]==='product'||exactInTitle(p[4])||exactInTitle(decodeURIComponent(new URL(p[3]).pathname)))&&!/diagram|logo|whole car/i.test(p[4]))images.push({url:image,kind:'product',source_index:source.index,evidence_quote:line});}
  }

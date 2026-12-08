@@ -1,6 +1,7 @@
 import {loadProductPage,loadReferenceImage} from './product-page';
 import {IMAGE_POLICY,referenceMatchesItem} from './reference-images';
 import {db} from './db';
+import {verifyListingOffers} from './verified-offers';
 import {geminiLookup,parseLookupJson} from './gemini-lookup';
 import {normalize,categories,partNumberVariants} from './shared';
 const decode=(s:string)=>s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g,'$1').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/<[^>]+>/g,'').trim();
@@ -16,11 +17,11 @@ async function performLookup(number:string,refresh:boolean,identityOnly:boolean,
  const known=await db.query("SELECT i.*, (SELECT id FROM parts_app.photos p WHERE p.item_id=i.id ORDER BY created_at LIMIT 1) photo_id FROM parts_app.items i WHERE normalized=$1 AND COALESCE(i.estimates->>'_scan_fitment','')<>'pending' ORDER BY created_at DESC LIMIT 1",[key]);
  if(known.rows.length&&!refresh&&!skipKnown){const i=known.rows[0];const storedEstimates=Object.fromEntries(Object.entries(i.estimates||{}).filter(([,v]:any)=>v?.basis==='verified_original_oem'));return {...i,enrich_after_save:identityOnly,photos_reference:i.estimates?._enrichment?.images||[],estimates:storedEstimates,photo:i.photo_id?`/api/photos/${i.photo_id}`:i.estimates?._enrichment?.images?.[0]||null,origin:'database',message:'Pronađeno u vašoj bazi. Provjerite podatke za novi primjerak.'};}
  const provider=process.env.AI_PROVIDER||(process.env.OPENAI_API_KEY?'openai':process.env.GEMINI_API_KEY?'gemini':'web');
- const cacheKey=(identityOnly?'v6-bs-identity:':'v12-product-images:')+key+':'+provider+':'+(provider==='openai'?(process.env.OPENAI_MODEL||'gpt-5-mini'):(process.env.GEMINI_MODEL||'gemini-3.8-flash'));
+ const cacheKey=(identityOnly?'v6-bs-identity:':'v15-checked-links:')+key+':'+provider+':'+(provider==='openai'?(process.env.OPENAI_MODEL||'gpt-5-mini'):(process.env.GEMINI_MODEL||'gemini-3.8-flash'));
  const cached=await db.query('SELECT data FROM parts_app.lookup_cache WHERE normalized=$1 AND expires>now()',[cacheKey]);if(cached.rows[0]&&!refresh&&(identityOnly||(cached.rows[0].data.photos_reference?.length||Object.keys(cached.rows[0].data.estimates||{}).length)))return {...cached.rows[0].data,origin:'cache'};
  // Reuse identity from recent full research instead of paying for another search.
  if(identityOnly&&!refresh){
-  const marketKey=cacheKey.replace('v6-bs-identity:','v12-product-images:');
+  const marketKey=cacheKey.replace('v6-bs-identity:','v15-checked-links:');
   const market=await db.query('SELECT data FROM parts_app.lookup_cache WHERE normalized=$1 AND expires>now()',[marketKey]);
   const data=market.rows[0]?.data;
   if(data?.name&&data?.vehicle)return {...data,estimates:{},reference_offers:[],photo:null,photos_reference:[],origin:'cache',enrich_after_save:true,message:'Dio je pronađen. Unesite prodajnu cijenu i objavite artikal. Slike i tržišne cijene dopunjavaju se nakon objave.'};
@@ -55,6 +56,14 @@ async function performLookup(number:string,refresh:boolean,identityOnly:boolean,
   const refs=pages.flatMap((page:any)=>(page?.images||[]).map((url:string)=>({url,source:page.url,number:key,title:page.title,description:page.description}))).filter((ref:any)=>referenceMatchesItem(ref,{part_number:key,category:result.category,vehicle:result.vehicle})).slice(0,6);
   result.reference_images=(await Promise.all(refs.map(async(ref:any)=>await loadReferenceImage(ref.url)?ref:null))).filter(Boolean).slice(0,3);
   result.image_policy=IMAGE_POLICY;result.photos_reference=result.reference_images.map((ref:any)=>ref.url);result.photo=result.photos_reference[0]||null;
+ }
+ if(!identityOnly){
+  const checked=await verifyListingOffers([...(result.reference_offers||[]),...Object.values(result.estimates||{}).flatMap((v:any)=>v?.offers||[])],key,result.sources,result);
+  result.reference_offers=checked.verified;result.unverified_offers=checked.unverified;result.estimates={};
+  for(const market of ['EU','BIH'])for(const condition of ['new','used']){
+   const rows=checked.verified.filter(o=>o.price_eligible!==false&&o.market===market&&o.condition===condition&&o.verified_original_oem&&['EUR','BAM'].includes(o.currency));
+   if(rows.length)result.estimates[market+'_'+condition]={value:Math.round(rows.reduce((sum,o)=>sum+o.price*(o.currency==='EUR'?1.95583:1),0)/rows.length*100)/100,count:rows.length,offers:rows,basis:'verified_original_oem'};
+  }
  }
  if(identityOnly){result.enrich_after_save=true;result.message='Naziv i vozilo su pronađeni. Referentne slike i OEM cijene dopunit će se nakon objave.';}
  if(result.name&&result.vehicle&&(identityOnly||result.photos_reference?.length||Object.keys(result.estimates).length||result.reference_offers?.length))await db.query("INSERT INTO parts_app.lookup_cache(normalized,data,expires) VALUES($1,$2,now()+interval '24 hours') ON CONFLICT(normalized) DO UPDATE SET data=excluded.data,expires=excluded.expires",[cacheKey,JSON.stringify(result)]);

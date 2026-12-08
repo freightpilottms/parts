@@ -1,0 +1,21 @@
+const assert=require('node:assert/strict'),fs=require('fs'),ts=require('typescript'),Module=require('module');
+require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
+let inspected={state:'unavailable',page:null};const original=Module._load;
+Module._load=function(id,parent,main){if(id==='./product-page'&&parent.filename.endsWith('verified-offers.ts'))return {inspectListingPage:async()=>inspected};return original.call(this,id,parent,main);};
+const {verifyListingOffers}=require('../lib/verified-offers.ts');
+const {comparisons}=require('../lib/used-value.ts');
+const {itemOffers,usedOfferSummary}=require('../lib/used-offer-summary.ts');
+const offer={url:'https://seller.example/item/8U0941005C',condition:'used',market:'EU',currency:'EUR',price:150,originality:'unconfirmed',grounded_row:true,price_quote:'150 EUR',evidence_quote:'OFFER|8U0941005C|EU|used|150|EUR|Audi Q3|https://seller.example/item/8U0941005C|Audi Q3'};
+(async()=>{
+ let checked=await verifyListingOffers([offer],'8U0941005C');assert.equal(checked.verified[0].price_basis,'search_reference');assert.equal(checked.verified[0].price_verified,false);
+ const item={estimates:{_enrichment:{status:'complete',updated_at:new Date().toISOString(),offers:checked.verified}}};
+ assert.ok(comparisons([],item).salesAverage?.value>0,'average column retains supported approximate references');
+ assert.ok(usedOfferSummary(itemOffers(item)).bih.approximate);
+ inspected={state:'mismatch',page:null};checked=await verifyListingOffers([offer],'8U0941005C');assert.equal(checked.verified.length,0);assert.equal(checked.unverified[0].price_check_reason,'identity_mismatch');
+ const page={url:offer.url,title:'Audi Q3 8U0941005C headlight',description:'Used',structuredOffers:[{price:550,priceCurrency:'EUR',itemCondition:'https://schema.org/UsedCondition'}]};
+ inspected={state:'matched',page};checked=await verifyListingOffers([offer],'8U0941005C');assert.equal(checked.verified[0].price,550);assert.equal(checked.verified[0].price_verified,true);
+ page.structuredOffers[0].availability='https://schema.org/OutOfStock';checked=await verifyListingOffers([offer],'8U0941005C');assert.equal(checked.verified[0].price,550,'unavailable listing retains its extracted price for audit');assert.equal(checked.verified[0].price_eligible,true);assert.equal(usedOfferSummary(checked.verified).eu.value,550,'priced historical listing remains an orientation');
+ inspected={state:'not_found',page:null};checked=await verifyListingOffers([offer],'8U0941005C');assert.equal(checked.verified.length,0,'404 must never become an approximate reference');assert.equal(checked.unverified[0].price_check_reason,'not_found');
+ inspected={state:'unavailable',page:null};checked=await verifyListingOffers([{...offer,grounded_row:false,evidence_quote:''}],'8U0941005C');assert.equal(checked.verified.length,0);
+ console.log('Hybrid pricing passed: blocked pages retain cited estimates, live correction wins, identity conflicts/sold offers/unsupported amounts excluded, average restored.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

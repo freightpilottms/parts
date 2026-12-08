@@ -100,7 +100,7 @@ export async function geminiLookup(number:string,identityOnly=false,scan=false){
  const response=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{
  method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':process.env.GEMINI_API_KEY!},
  body:JSON.stringify({contents:[{parts:[{text:prompt}]}],...(search?{tools:[{google_search:{}}]}:{}),generationConfig:{maxOutputTokens:identityOnly?450:search?2800:2400,...(model.startsWith('gemini-3')?{thinkingConfig:{thinkingLevel:'low'}}:{}),...(!search?{responseMimeType:'application/json'}:{})}}),signal:requestSignal});
- if(!response.ok){const message=response.status===402?'Gemini nema raspoloživog kredita. Provjerite Billing.':response.status===429?'Gemini trenutno ograničava broj zahtjeva. Pokušajte malo kasnije.':response.status===404?'Podešeni Gemini model nije dostupan.':'Gemini servis trenutno nije dostupan.';throw Object.assign(Error(message),{status:502});}
+ if(!response.ok){const message=response.status===402?'Gemini nema raspoloživog kredita. Provjerite Billing.':response.status===429?'Gemini trenutno ograničava broj zahtjeva. Pokušajte malo kasnije.':response.status===404?'Podešeni Gemini model nije dostupan.':'Gemini servis trenutno nije dostupan.';throw Object.assign(Error(message),{status:502,...(response.status===429?{reason:'rate'}:{})});}
  const body=await response.json();const candidate=body.candidates?.[0];
  return {candidate,text:(candidate?.content?.parts||[]).filter((p:any)=>!p.thought).map((p:any)=>p.text||'').join('')};
  }
@@ -154,7 +154,7 @@ Up to 8 individual offers, 3 images. OEM means the vehicle manufacturer's factor
  // If the page IS readable, its stricter evidence remains authoritative.
  const quoted=!page&&(o.grounded_row===true||([o.condition_quote,o.price_quote].every(q=>typeof q==='string'&&q.length>=3&&plain(found.text).includes(plain(q)))&&conditionFrom(o.condition_quote)===o.condition&&quoteHasPrice(o.price_quote,o.price)&&(o.originality==='unconfirmed'||(plain(found.text).includes(plain(String(o.originality_quote||'')))&&isGenuineOem(o.originality_quote)))));
  if(!direct&&!quoted&&!(o.originality==='unconfirmed'&&verifiedListingPrice(o,page)))return [];
- const offer={...o,originality:direct?'original':o.originality,verified_original_oem:direct||o.originality!=='unconfirmed',verification:direct?'product_page':'search_quote',eur_rate:fx?.rates[o.currency],fx_date:fx?.date,url:page?.url||o.url};
+ const offer={...o,originality:direct?'original':o.originality,verified_original_oem:direct||o.originality!=='unconfirmed',verification:direct?'product_page':'search_quote',eur_rate:fx?.rates[o.currency],fx_date:fx?.date,url:o.url};
  referenceOffers.push(offer);
  if(!offer.verified_original_oem)return [];
  if(!['EUR','BAM'].includes(o.currency)){const rate=fx?.rates[o.currency];if(!rate)return [];return [{...offer,original_price:o.price,original_currency:o.currency,fx_date:fx!.date,price:Math.round(o.price/rate*100)/100,currency:'EUR'}];}

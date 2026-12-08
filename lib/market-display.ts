@@ -9,4 +9,7 @@ export function marketMoney(value:number,market:string){
 export function approximateMoney(value:number,market:string){
  return (Math.round(value/10)*10).toLocaleString('bs-BA',{maximumFractionDigits:0})+(market==='BIH'?' KM':' €');
 }
+export function listingMoney(value:number,currency:string){
+ return value.toLocaleString('bs-BA',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+(currency==='BAM'?'KM':currency==='EUR'?'€':currency);
+}
 export const categoryLabel=(value:string)=>String(value??'').replace(/stopka/g,'štopka');

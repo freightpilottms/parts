@@ -21,10 +21,11 @@ export function parseProductPage(html:string,url:string,number:string,strictNumb
  const products:any[]=[];
  const walk=(v:any,depth=0)=>{if(!v||depth>5)return;if(Array.isArray(v))return v.forEach(x=>walk(x,depth+1));if(typeof v!=='object')return;if([v['@type']].flat().includes('Product'))products.push(v);if(v['@graph'])walk(v['@graph'],depth+1);if(v.mainEntity)walk(v.mainEntity,depth+1);};
  for(const script of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)){try{walk(JSON.parse(script[1]));}catch{}}
- const product=products.find(p=>strictNumber&&p.mpn?normalize(String(p.mpn))===normalize(number):[p.mpn,p.sku,p.productID].some(v=>normalize(String(v||''))===normalize(number))||exact(p.name));
+ const labelledNumber=(p:any)=>products.length===1&&String(p.description||'').split(/\n|<br\s*\/?\s*>/i).some(line=>/^(?:originalni broj|oem(?: broj| number)?|oe(?: broj| number)?|part number)\s*:/i.test(line.trim())&&exact(line));
+ const product=!number?(products.length===1?products[0]:null):products.find(p=>strictNumber&&p.mpn?normalize(String(p.mpn))===normalize(number):[p.mpn,p.sku,p.productID].some(v=>normalize(String(v||''))===normalize(number))||exact(p.name)||labelledNumber(p));
  if(strictNumber&&products.length&&!product)return null;
  // No broad body-text match: category pages often mention unrelated OEM numbers.
- if(!product&&!exact(title))return null;
+ if(!product&&(!number||!exact(title)))return null;
  const description=product?text(String(product.description||'')):meta['og:description']||meta.description||'';
  // Product.image belongs to the matched product. A site's og:image is often
  // its generic header: accept it only when an actual img ties it to this OEM.
@@ -34,20 +35,22 @@ export function parseProductPage(html:string,url:string,number:string,strictNumb
   return imageUrl(attrs.src||attrs['data-src'],url)===og&&exact(attrs.alt||attrs.title);
  });
  const images=(product?.image?[product.image].flat().map(im=>typeof im==='object'?im?.url:im):tiedOg?[og]:[]).map(im=>imageUrl(im,url)).filter(Boolean).slice(0,3);
- const structuredOffers=product?[product.offers].flat().filter(Boolean):[];
+ const structuredOffers=product?[product.offers].flat().filter(Boolean).map(o=>({...o,itemCondition:o.itemCondition||product.itemCondition})):[];
+ if(!structuredOffers.length&&product&&meta['product:price:amount']&&meta['product:price:currency'])structuredOffers.push({price:meta['product:price:amount'],priceCurrency:meta['product:price:currency'],itemCondition:product.itemCondition});
  return {url,productNumber:String(product?.mpn||product?.productID||product?.sku||''),title:String(product?.name||title),description,text:text(html).slice(0,120000),images,structuredOffers};
 }
 async function loadPublicResource(url:string,image=false){
  const deadline=Date.now()+8000;
- async function get(current:string,redirects=0):Promise<{bytes:Buffer,url:string}>{
+ async function get(current:string,redirects=0):Promise<{bytes:Buffer,url:string,status:number}>{
  const u=new URL(current);if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443')||isIP(u.hostname))throw Error('Unsupported address');
  const addresses=await lookup(u.hostname,{all:true});if(!addresses.length||addresses.some(a=>!publicAddress(a.address)))throw Error('Non-public address');
  const address=addresses[0];const remaining=deadline-Date.now();if(remaining<=0)throw Error('Page timeout');
  return new Promise((resolve,reject)=>{
  const req=https.get(u,{headers:{Accept:image?'image/avif,image/webp,image/*':'text/html','Accept-Encoding':'gzip, br, deflate','User-Agent':'PartsInventory/1.0'},lookup:((_host:any,options:any,callback:any)=>{if(options?.all)callback(null,[address]);else callback(null,address.address,address.family);}) as any},res=>{
  if(res.statusCode&&res.statusCode>=300&&res.statusCode<400&&res.headers.location){res.resume();if(redirects>=3)return reject(Error('Redirect limit'));get(new URL(res.headers.location,u).href,redirects+1).then(resolve,reject);return;}
- if(res.statusCode!==200||!(image?String(res.headers['content-type']).startsWith('image/'):String(res.headers['content-type']).includes('text/html'))){res.resume();return reject(Error('Unavailable product page'));}
- let size=0;const chunks:Buffer[]=[];res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>(image?3000000:1500000)){req.destroy(Error('Page too large'));return;}chunks.push(chunk);});res.on('end',()=>{try{let bytes=Buffer.concat(chunks);const encoding=res.headers['content-encoding'];const options={maxOutputLength:3000000};if(encoding==='gzip')bytes=gunzipSync(bytes,options);else if(encoding==='br')bytes=brotliDecompressSync(bytes,options);else if(encoding==='deflate')bytes=inflateSync(bytes,options);else if(encoding&&encoding!=='identity')throw Error('Unsupported encoding');resolve({bytes,url:u.href});}catch(e){reject(e);}});res.on('error',reject);
+ if(res.statusCode!==200){res.resume();resolve({bytes:Buffer.alloc(0),url:u.href,status:res.statusCode||0});return;}
+ if(!(image?String(res.headers['content-type']).startsWith('image/'):String(res.headers['content-type']).includes('text/html'))){res.resume();return reject(Error('Unsupported content type'));}
+ let size=0;const chunks:Buffer[]=[];res.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>(image?3000000:1500000)){req.destroy(Error('Page too large'));return;}chunks.push(chunk);});res.on('end',()=>{try{let bytes=Buffer.concat(chunks);const encoding=res.headers['content-encoding'];const options={maxOutputLength:3000000};if(encoding==='gzip')bytes=gunzipSync(bytes,options);else if(encoding==='br')bytes=brotliDecompressSync(bytes,options);else if(encoding==='deflate')bytes=inflateSync(bytes,options);else if(encoding&&encoding!=='identity')throw Error('Unsupported encoding');resolve({bytes,url:u.href,status:200});}catch(e){reject(e);}});res.on('error',reject);
  });req.setTimeout(remaining,()=>req.destroy(Error('Page timeout')));req.on('error',reject);
  });
  }
@@ -55,8 +58,25 @@ async function loadPublicResource(url:string,image=false){
  try{return await Promise.race([get(url).catch(()=>null),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),8000);})]);}finally{clearTimeout(timer);}
 }
 
-export async function loadProductPage(url:string,number:string,strictNumber=false){const result=await loadPublicResource(url);return result?parseProductPage(result.bytes.toString('utf8'),result.url,number,strictNumber):null;}
+export async function loadProductPage(url:string,number:string,strictNumber=false){const result=await loadPublicResource(url);return result?.status===200?parseProductPage(result.bytes.toString('utf8'),result.url,number,strictNumber):null;}
+export async function inspectListingPage(url:string,number:string){
+ const result=await loadPublicResource(url);
+ if(!result)return {state:'unavailable',page:null};
+ return inspectProductResponse(result.bytes.toString('utf8'),result.url,number,result.status);
+}
+export function inspectProductResponse(html:string,url:string,number:string,status=200){
+ if([404,410].includes(status))return {state:'not_found',page:null};
+ if(status!==200)return {state:[401,403,429].includes(status)?'blocked':'unavailable',page:null};
+ const heading=html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'';
+ if(/\b404\b|page not found|stranica nije prona|oglas (?:nije prona|ne postoji)|article not found/i.test(heading))return {state:'not_found',page:null};
+ const body=html.match(/<body\b[^>]*>([\s\S]*?)<\/body>/i)?.[1]||'';
+ // A client-rendered storefront has no product facts in its initial HTML.
+ // Lack of rendered content is not evidence that the listing is a different part.
+ if(/<div\b[^>]*id=["'](?:app|root|__next)["'][^>]*>\s*<\/div>/i.test(body)&&text(body).length===0&&/<script\b[^>]*src=/i.test(html))return {state:'unavailable',page:null};
+ const page=parseProductPage(html,url,number,!!number);
+ return {state:page?'matched':'mismatch',page};
+}
 export async function loadReferenceImage(url:string){
- const result=await loadPublicResource(url,true);if(!result)return null;
+ const result=await loadPublicResource(url,true);if(!result||result.status!==200)return null;
  try{const info=await sharp(result.bytes,{limitInputPixels:40000000}).metadata();return info.width&&info.height&&info.width>=160&&info.height>=100&&['jpeg','png','webp','avif','heif'].includes(info.format||'')?result.url:null;}catch{return null;}
 }

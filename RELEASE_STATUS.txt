@@ -1,3 +1,28 @@
+2026-12-07: Reviewed all 50 items and 301 unique source pages; preserve unavailable priced local references as approximate orientation, exclude damaged/component offers, deduplicate marketplace mirrors, keep displayed offers and estimates consistent. Tests and build passed.
+Stable valuations: completed supported samples are not re-researched automatically and do not disappear with age. Background fills missing samples; manual research remains available. Inventory total sums displayed per-item values with consistent rounding. All tests and production build passed.
+BiH new-price reference now supplies a used estimate at 70%, shared by detail cards, market average and inventory valuation. Existing display rounding retained. Tests/typecheck/build passed.
+Mazda: user-approved 150 BAM historical sample persists through enrichment. Tiguan: exact 5NA945207J01S used listing verified at EUR 92, estimate BAM 179.94. UI distinguishes new-only prices from used samples; provider rate errors classified. Tests/typecheck/build passed.
+All valuation cards, table and inventory calculations now use the same selected visible offers. Hidden currencies and excess offers cannot affect averages. BMW LE15A6371: EUR 396.08 / BAM 774.67. All 50 records audited: no selection/valuation discrepancies. Tests, typecheck and build passed.
+Compact reliable offer list: max 3 BiH + 3 EU, EUR/BAM only, live-price evidence prioritized, used/new coverage retained. Dedicated OLX and Njuskalo research prompts. Tests and production build passed.
+Compact OEM numbers: remove whitespace, preserve uppercase, leading zeros and hyphens. Existing database numbers normalized without changing identity. Typecheck passed.
+Unified market estimates: four EU/BiH used/new cards; EU average converted to BAM, approximate used ceiling at local new reference; shared detail/table/inventory valuation. Passat example verified: 253.18 BAM used, 414.38 BAM new. Tests/typecheck/build passed.
+Expanded EU/BiH market search, new-part fallback separate from used values, retained cited orientation, JS storefront detection, malformed-row recovery, resumable rate-limited research. Database: 50 items with 397 references, 49 market averages; 37 expanded analyses pending due provider spend-rate limit. Tests, typecheck and production build passed.
+Unavailable listings hidden from found offers; availability wording removed from visible links and tooltips. Listing regression checks and TypeScript passed.
+Removed Ostali dijelovi from inventory category choices and category overview. Saving requires one of eight concrete categories; uncertain scans prompt category selection. No existing inventory items used the removed category. Tests and TypeScript passed.
+Recent activity displays part name and vehicle model instead of part number. Activity API includes vehicle for existing history. TypeScript check passed.
+Inventory pagination defaults to 50 items per page. Removed item range before Po stranici selector. TypeScript check passed.
+Offer rows stay on a single line: prices remain visible, long site names truncate with ellipsis, full details available in title. Valuation explanation uses one line with overflow ellipsis. TypeScript check passed.
+Mazda 5 OLX 59052536: live price 150 KM saved and visible as a comparable listing. Short/internal labels matched by explicit vehicle, full years, component, side and technology; no invented OEM confirmation. Retain and recheck comparable links on refresh. Tests and production build passed.
+Listing audit: checked all 50 items; 38 unique broken links and unconfirmed matches excluded from clickable offers. 28 reachable matching priced offers displayed. OLX 79660154 now displays 150 KM; availability separate from price. Native listing currencies, canonical OLX URLs and labelled description OEM supported. Approximate estimates preserved separately. Tests and production build passed.
+Hybrid market pricing: live listing prices override search quotes; cited unavailable-page references support approximate estimates marked with an approximation symbol. Mismatched, sold and known incorrect listings excluded. Updated 50 items: 49 average estimates, 14 with directly checked prices. Tests, TypeScript and production build passed.
+Removed manual identity confirmation notice from item details. TypeScript check passed.
+2026-12-07: Completed approved market audit for 50/50 articles with photo review. No owner data or asking prices sent to AI. Live listing price validation; unverified quotes excluded from averages, links retained. 9 verified offers for 7 articles; links for 49, reference images for 28. Tests, TypeScript and production build passed. Private audit backups excluded from release.
+2026-12-07: X ikona povecana na 24px za vizuelno poravnanje s edit ikonom; dugmad ostaju 32px.
+2026-12-07: Desna kolona detalja pomaknuta ukupno 24px udesno.
+2026-12-07: Edit i X dugmad jednaka 32px, ikone 20px, razmak 2px.
+2026-12-07: X ikona u pretrazi za ciscenje teksta i filtera.
+2026-12-07: Cijene se provjeravaju na konkretnom oglasu i tacnom OEM broju; pogresna Q3 ponuda 150 EUR uklonjena. Masovna analiza ceka dozvolu slanja AI servisu.
+2026-12-07: Prethodni artikal umjesto Zatvori u detaljima; navigacija preko stranica i kroz kategorije. Build i testovi prosli.
 2026-12-07: Pragovi odstupanja cijene: do 25% zeleno, preko 25% do 50% narandzasto, preko 50% crveno.
 2026-12-07: Release pripremljen sa svim posljednjim izmjenama. Produkcijski build i npm test uspjesni.
 2026-12-07: Preimenovana kolona Korisnik u Skadisti prema zahtjevu.
