@@ -1,3 +1,4 @@
+Keep download visible and disabled without a selected photo.
 Photo dialog cancel and delete icons. Type check passed.
 Swipe navigation in both photo previews and gallery batch upload up to three photos. Type and gesture checks passed.
 Selected photo deletion with confirmation, equal footer buttons and activity log. 245 integration checks passed.
