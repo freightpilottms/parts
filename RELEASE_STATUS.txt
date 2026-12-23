@@ -1,3 +1,5 @@
+Photo dialog cancel and delete icons. Type check passed.
+Swipe navigation in both photo previews and gallery batch upload up to three photos. Type and gesture checks passed.
 Selected photo deletion with confirmation, equal footer buttons and activity log. 245 integration checks passed.
 2026-12-07: Dodaj action renamed and matched to export button dimensions on desktop/mobile. Type check passed.
 2026-12-07: Reviewed all 50 items and 301 unique source pages; preserve unavailable priced local references as approximate orientation, exclude damaged/component offers, deduplicate marketplace mirrors, keep displayed offers and estimates consistent. Tests and build passed.
