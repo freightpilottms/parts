@@ -279,6 +279,20 @@ async function handle(req:NextRequest,{params}:{params:Promise<{path:string[]}>}
  } catch {fail('Format slike nije podržan. Koristite JPG, PNG ili WebP.');}
  const result=await transaction(async c=>{const item=await c.query('SELECT status FROM parts_app.items WHERE id=$1 FOR UPDATE',[id]);if(!item.rows[0])fail('Artikal ne postoji.',404);if(item.rows[0].status!=='available')fail('Fotografije prodanog artikla se ne mijenjaju.',409);const count=await c.query('SELECT count(*) FROM parts_app.photos WHERE item_id=$1',[id]);if(Number(count.rows[0].count)>=3)fail('Dozvoljene su najviše 3 fotografije.',409);const r=await c.query('INSERT INTO parts_app.photos(item_id,bytes,mime,thumbnail) VALUES($1,$2,$3,$4) RETURNING id',[id,bytes!,'image/jpeg',thumbnail!]);await c.query("INSERT INTO parts_app.activity(user_id,item_id,action) VALUES($1,$2,'photo')",[me.id,id]);return r.rows[0];});return json(result,201);
  }
+ if(path.length===3&&path[0]==='photos'&&path[2]==='delete'&&method==='POST'){
+  const photoId=uuid.parse(path[1]);
+  const {item_id}=z.object({item_id:uuid}).parse(await body(req));
+  await transaction(async c=>{
+   const item=(await c.query('SELECT status,owner_id,created_by FROM parts_app.items WHERE id=$1 FOR UPDATE',[item_id])).rows[0];
+   if(!item)fail('Artikal ne postoji.',404);
+   if(!canChangePrice(me.username,me.id,item.owner_id)&&item.created_by!==me.id)fail('Nemate pravo obrisati ovu fotografiju.',403);
+   if(item.status!=='available')fail('Fotografije prodanog artikla se ne mijenjaju.',409);
+   const deleted=await c.query('DELETE FROM parts_app.photos WHERE id=$1 AND item_id=$2 RETURNING id',[photoId,item_id]);
+   if(!deleted.rows.length)fail('Fotografija nije pronađena.',404);
+   await c.query("INSERT INTO parts_app.activity(user_id,item_id,action,details) VALUES($1,$2,'photo_deleted',$3)",[me.id,item_id,JSON.stringify({photo_id:photoId})]);
+  });
+  return json({ok:true});
+ }
  if(path.length===3&&path[0]==='photos'&&path[2]==='rotation'){
   const id=uuid.parse(path[1]);
   if(method==='GET'){

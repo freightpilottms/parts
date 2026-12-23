@@ -1,3 +1,4 @@
+Selected photo deletion with confirmation, equal footer buttons and activity log. 245 integration checks passed.
 2026-12-07: Dodaj action renamed and matched to export button dimensions on desktop/mobile. Type check passed.
 2026-12-07: Reviewed all 50 items and 301 unique source pages; preserve unavailable priced local references as approximate orientation, exclude damaged/component offers, deduplicate marketplace mirrors, keep displayed offers and estimates consistent. Tests and build passed.
 Stable valuations: completed supported samples are not re-researched automatically and do not disappear with age. Background fills missing samples; manual research remains available. Inventory total sums displayed per-item values with consistent rounding. All tests and production build passed.

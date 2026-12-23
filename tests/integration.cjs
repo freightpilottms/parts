@@ -80,12 +80,17 @@ try{
  const legacySmall=await call('photos/'+legacyPhoto+'?size=thumb');
  check(legacySmall.res.headers.get('content-type')==='image/jpeg'&&(await pool.query('SELECT thumbnail IS NOT NULL AS ready FROM parts_app.photos WHERE id=$1',[legacyPhoto])).rows[0].ready,'legacy thumbnail generated and stored');
  check((await call('photos/'+legacyPhoto)).res.headers.get('content-type')==='image/webp','legacy full photo remains readable');
- await pool.query('DELETE FROM parts_app.photos WHERE id=$1',[legacyPhoto]);
+ const deletePath='photos/'+legacyPhoto+'/delete';
+ check((await call(deletePath,{item_id:id},{jar:makeJar()})).status===401,'anonymous photo deletion rejected');
+ check((await call(deletePath,{item_id:id})).status===200,'selected photo deleted');
+ check((await call(deletePath,{item_id:id})).status===404,'repeated deletion cannot delete another photo');
+ check((await call('photos/'+photo)).status===200&&Number((await pool.query('SELECT count(*) FROM parts_app.photos WHERE item_id=$1',[id])).rows[0].count)===3,'other photos preserved');
  const found=await call('lookup?number=4g0807065');check(found.body.origin==='database'&&found.body.vehicle==='Audi A6 C7','normalized index-first lookup');
  check((await call('items/'+id+'/sell',{price:-1})).status===400,'negative sale rejected');
  const sales=await Promise.all([call('items/'+id+'/sell',{price:0}),call('items/'+id+'/sell',{price:0})]);check(sales.filter(r=>r.status===200).length===1&&sales.filter(r=>r.status===409).length===1,'concurrent sale: exactly one wins; zero accepted');
  check((await call('valuation?number=4G0807065')).body.reference===null,'zero sale excluded from valuation');
  const available=await call('items?status=available');const sold=await call('items?status=sold');check(available.body.total===0&&sold.body.total===1&&Number(sold.body.items[0].sold_price)===0,'sold item preserved and removed from available');
+ check((await call('photos/'+photo+'/delete',{item_id:id})).status===409,'sold photo deletion rejected');
  check((await call('items/'+id+'/photos',fourth)).status===409,'sold photos immutable');
  await call('costs',{goods:100,transport:20});const stats=await call('stats');check(stats.body.profit===-120&&Number(stats.body.sold)===1,'costs and zero-sale profit');
  const a=await call('activity');check(a.body.filter(x=>x.action==='sold').length===1&&a.body.some(x=>x.username==='TestAdmin'&&x.action==='created'),'atomic actor audit');
